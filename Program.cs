@@ -293,6 +293,10 @@ internal static class Native
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string cls, string title);
 
+    // 1.8: 接管任务栏 —— 找到主任务栏窗口（Shell_TrayWnd）以便隐藏 / 恢复
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr FindWindowW(string cls, string title);
+
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern IntPtr SendMessageTimeoutW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
 
@@ -1882,6 +1886,12 @@ public sealed class SidebarForm : Form
     private FrameFit _frameFit = FrameFit.Fill;
     private ToolStripMenuItem? _trayFitMenu;
     private ToolStripMenuItem?[] _trayFitItems = new ToolStripMenuItem?[4];
+    // 1.8: 接管任务栏（隐藏 Windows 任务栏，工作区占满整屏、侧栏全高）；默认不接管
+    private bool _takeTaskbar;
+    private bool _startTakeTaskbar;
+    private ToolStripMenuItem? _trayTaskbarOn, _trayTaskbarOff;
+    private Rectangle _initialWork;   // 启动时（注册 AppBar 之前）的系统工作区（不含任务栏），如 0,0,2560,1410
+    private IntPtr _taskbarHwnd;
 
     // 0.7: 悬停大预览（鼠标停在九宫格格子上 → 侧栏左侧弹出实时大缩略图）
     private PreviewPopup? _preview;
@@ -1904,9 +1914,11 @@ public sealed class SidebarForm : Form
                  ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Opaque, true);
 
         _timer = new System.Windows.Forms.Timer { Interval = 800 };
-        _timer.Tick += (_, _) => { TryRefresh(); TickDesktop(); };
+        _timer.Tick += (_, _) => { TryRefresh(); TickDesktop(); EnsureTaskbarHidden(); };
         // 1.7: 启动时的虚拟屏显示方式（默认铺满；调试变量 TILEDECK_FIT=fill|width|height|contain，平时用托盘右键菜单切）
         _frameFit = FrameFits.TryParse(Environment.GetEnvironmentVariable("TILEDECK_FIT"), out var ff0) ? ff0 : FrameFit.Fill;
+        // 1.8: 启动时是否接管任务栏（默认不接管；调试变量 TILEDECK_TAKE_TASKBAR=1，平时用托盘右键菜单切）
+        _startTakeTaskbar = Environment.GetEnvironmentVariable("TILEDECK_TAKE_TASKBAR") == "1";
         _hoverTimer = new System.Windows.Forms.Timer { Interval = 140 };
         _hoverTimer.Tick += (_, _) => { _hoverTimer!.Stop(); ShowHoverPreview(); };
         _zFixTimer = new System.Windows.Forms.Timer { Interval = 150 };
@@ -2051,6 +2063,8 @@ public sealed class SidebarForm : Form
 
         PositionSidebar();
         LayoutRects();
+        // 1.8: 启动时按调试变量接管任务栏（走与托盘菜单切换相同的 SetTaskbarTakeover 路径）
+        if (_startTakeTaskbar) SetTaskbarTakeover(true);
         _chipN = _tiled.Count;
 
         // 1.3: 真实桌面网格分类排序（TILEDECK_NO_DESKTOP=1 时只记录状态 desksort=0|disabled、不碰真实桌面）
@@ -2092,6 +2106,9 @@ public sealed class SidebarForm : Form
             _trayMenu.Opening += (_, _) => UpdateTrayMenu();
             _trayThemeLight = new ToolStripMenuItem("浅色主题", null, (_, _) => SetTheme(true));
             _trayThemeDark = new ToolStripMenuItem("深色主题", null, (_, _) => SetTheme(false));
+            // 1.8: 接管任务栏 / 不接管任务栏（默认不接管）
+            _trayTaskbarOn = new ToolStripMenuItem("接管任务栏", null, (_, _) => SetTaskbarTakeover(true));
+            _trayTaskbarOff = new ToolStripMenuItem("不接管任务栏（默认）", null, (_, _) => SetTaskbarTakeover(false));
             _trayReset = new ToolStripMenuItem("重置窗口比例", null, (_, _) => ResetProportions());
             _trayClear = new ToolStripMenuItem("清空并排（还原窗口）", null, (_, _) => ClearAllTiled());
             // 1.7: 虚拟屏程序在格子里的显示方式子菜单（默认铺满；切换后立即重算所有虚拟屏帧）
@@ -2104,10 +2121,13 @@ public sealed class SidebarForm : Form
                 _trayFitMenu.DropDownItems.Add(item);
             }
             var exit = new ToolStripMenuItem("退出 TileDeck", null, (_, _) => Close());
-            _trayMenu.Items.Add(new ToolStripMenuItem("TileDeck 1.7.0") { Enabled = false });
+            _trayMenu.Items.Add(new ToolStripMenuItem("TileDeck 1.8.0") { Enabled = false });
             _trayMenu.Items.Add(new ToolStripSeparator());
             _trayMenu.Items.Add(_trayThemeLight);
             _trayMenu.Items.Add(_trayThemeDark);
+            _trayMenu.Items.Add(new ToolStripSeparator());
+            _trayMenu.Items.Add(_trayTaskbarOn);
+            _trayMenu.Items.Add(_trayTaskbarOff);
             _trayMenu.Items.Add(new ToolStripSeparator());
             _trayMenu.Items.Add(_trayFitMenu);
             _trayMenu.Items.Add(new ToolStripSeparator());
@@ -2116,6 +2136,8 @@ public sealed class SidebarForm : Form
             _trayMenu.Items.Add(new ToolStripSeparator());
             _trayMenu.Items.Add(exit);
             LogLine("tray fit items=" + string.Join(",", FrameFits.Names));
+            LogLine("tray taskbar items=接管任务栏,不接管任务栏（默认）");
+            SyncTaskbarChecks();
             _trayIcon = MakeTrayIcon();
             _tray = new NotifyIcon
             {
@@ -2140,7 +2162,8 @@ public sealed class SidebarForm : Form
             if (_trayFitItems[fi1] != null) _trayFitItems[fi1]!.Checked = (int)_frameFit == fi1;
         if (_trayReset != null) _trayReset.Enabled = _tiled.Count >= 2;
         if (_trayClear != null) _trayClear.Enabled = _tiled.Count > 0;
-        LogLine($"traymenu open tiled={_tiled.Count} light={(Th.IsLight ? 1 : 0)} fit={FrameFits.Key(_frameFit)}");
+        SyncTaskbarChecks();
+        LogLine($"traymenu open tiled={_tiled.Count} light={(Th.IsLight ? 1 : 0)} fit={FrameFits.Key(_frameFit)} taskbar={(_takeTaskbar ? 1 : 0)}");
     }
 
     /// <summary>1.2: 托盘左键 → 把侧栏（deck）带到前台。</summary>
@@ -2237,6 +2260,12 @@ public sealed class SidebarForm : Form
         }
         // 0.8: 退出时把还留在并排里的窗口还原到加入前的原位置（不再有「被 deck 最小化」的窗口要恢复）
         foreach (var h in _origState.Keys.ToList()) RestoreOriginal(h);
+        // 1.8: 接管过任务栏的话，退出前一定把 Windows 任务栏放回来（正常退出不留隐藏任务栏）
+        if (_takeTaskbar)
+        {
+            _takeTaskbar = false;
+            ApplyTaskbarVisibility(true);
+        }
         RemoveAppBar();
         base.OnFormClosed(e);
     }
@@ -2252,7 +2281,10 @@ public sealed class SidebarForm : Form
 
     private void PositionSidebar()
     {
-        var wa = Screen.PrimaryScreen.WorkingArea;
+        var scr = Screen.PrimaryScreen;
+        // 1.8: 记下「不接管任务栏」时的系统工作区（必须在注册 AppBar 之前读，之后 WorkingArea 会排除自己）
+        _initialWork = scr.WorkingArea;
+        var wa = _initialWork;
         _baseWork = new Native.RECT { Left = wa.Left, Top = wa.Top, Right = wa.Right, Bottom = wa.Bottom };
         _appBarWidth = Math.Clamp(DefaultDeckWidth, MinDeckWidth, MaxDeckWidth);
 
@@ -2265,6 +2297,70 @@ public sealed class SidebarForm : Form
             Bounds = new Rectangle(wa.Right - _appBarWidth, wa.Top, _appBarWidth, wa.Height);
             _workspace = new Rectangle(wa.Left, wa.Top, wa.Width - _appBarWidth, wa.Height);
         }
+    }
+
+    // ------------------------------------------------------------------ 1.8 接管任务栏（隐藏 Windows 任务栏，工作区占满整屏）
+
+    /// <summary>当前工作区基准：接管任务栏时 = 整块主屏（如 2560×1440）；不接管 = 启动时的系统工作区（如 2560×1410）。</summary>
+    private Rectangle CurrentBaseRect()
+    {
+        return _takeTaskbar ? Screen.PrimaryScreen.Bounds : _initialWork;
+    }
+
+    private static IntPtr TaskbarHandle() => Native.FindWindowW("Shell_TrayWnd", null);
+
+    /// <summary>隐藏（接管）/ 恢复（不接管）主任务栏窗口。日志：taskbar takeover=0|1 hwnd=.. visible=0|1。</summary>
+    private void ApplyTaskbarVisibility(bool log)
+    {
+        var h = TaskbarHandle();
+        _taskbarHwnd = h;
+        if (h != IntPtr.Zero) Native.ShowWindow(h, _takeTaskbar ? 0 /* SW_HIDE */ : 5 /* SW_SHOW */);
+        if (log)
+            LogLine($"taskbar takeover={(_takeTaskbar ? 1 : 0)} hwnd=0x{h.ToInt64():X} visible={(h != IntPtr.Zero && Native.IsWindowVisible(h) ? 1 : 0)}");
+    }
+
+    /// <summary>看门狗：接管期间任务栏被系统/资源管理器重新显示出来 → 再藏回去。</summary>
+    private void EnsureTaskbarHidden()
+    {
+        if (!_takeTaskbar) return;
+        var h = TaskbarHandle();
+        if (h != IntPtr.Zero && Native.IsWindowVisible(h))
+        {
+            Native.ShowWindow(h, 0);
+            LogLine("taskbar rehidden");
+        }
+    }
+
+    private void SyncTaskbarChecks()
+    {
+        if (_trayTaskbarOn != null) _trayTaskbarOn.Checked = _takeTaskbar;
+        if (_trayTaskbarOff != null) _trayTaskbarOff.Checked = !_takeTaskbar;
+    }
+
+    /// <summary>1.8: 切换「接管任务栏」：隐藏/恢复任务栏 → 重算工作区基准（整屏 vs 含任务栏工作区）→ 重排侧栏/并排窗/背景/桌面 → 重绘。</summary>
+    private void SetTaskbarTakeover(bool on)
+    {
+        if (_takeTaskbar == on) { SyncTaskbarChecks(); return; }
+        _takeTaskbar = on;
+        ApplyTaskbarVisibility(true);
+        var wa = CurrentBaseRect();
+        _baseWork = new Native.RECT { Left = wa.Left, Top = wa.Top, Right = wa.Right, Bottom = wa.Bottom };
+        if (_reserveWorkArea)
+        {
+            PlaceAppBar();
+        }
+        else
+        {
+            int bw = _baseWork.Right - _baseWork.Left, bh = _baseWork.Bottom - _baseWork.Top;
+            Bounds = new Rectangle(_baseWork.Right - _appBarWidth, _baseWork.Top, _appBarWidth, bh);
+            _workspace = new Rectangle(_baseWork.Left, _baseWork.Top, bw - _appBarWidth, bh);
+        }
+        LayoutRects();
+        ApplyLayout(false, IntPtr.Zero, false);
+        TickDesktop();
+        Invalidate();
+        SyncTaskbarChecks();
+        LogState();
     }
 
     private void RegisterAppBar()
@@ -2296,7 +2392,22 @@ public sealed class SidebarForm : Form
             };
             Native.SHAppBarMessage(Native.ABM_QUERYPOS, ref abd);
             abd.rc.Left = abd.rc.Right - _appBarWidth;
+            if (_takeTaskbar)
+            {
+                // 1.8: 任务栏已隐藏，但它的 AppBar 占位可能仍让 QUERYPOS 缩底边 → 接管时强制占满整屏高度（1440）
+                abd.rc.Top = _baseWork.Top;
+                abd.rc.Bottom = _baseWork.Bottom;
+            }
             Native.SHAppBarMessage(Native.ABM_SETPOS, ref abd);
+            if (_takeTaskbar)
+            {
+                // 1.8: 隐藏任务栏后系统仍可能把 AppBar 底边夹到原工作区底（1410）→ 接管时侧栏/工作区直接按整屏高度铺满（1440）
+                int bx = _baseWork.Right - _appBarWidth;
+                int bh = _baseWork.Bottom - _baseWork.Top;
+                Bounds = new Rectangle(bx, _baseWork.Top, _appBarWidth, bh);
+                _workspace = new Rectangle(_baseWork.Left, _baseWork.Top, bx - _baseWork.Left, bh);
+                return;
+            }
 
             int w = abd.rc.Right - abd.rc.Left;
             int h = abd.rc.Bottom - abd.rc.Top;
@@ -3628,7 +3739,16 @@ public sealed class SidebarForm : Form
         }
 
         int idx = HitCell(e.Location);
-        if (idx < 0) return;
+        if (idx < 0)
+        {
+            // 1.8: 侧栏空白处右键 = 打开设置菜单（与托盘右键同一个菜单；接管任务栏后任务栏托盘图标被藏起来，这里就是找回开关/退出的入口）
+            if (e.Button == MouseButtons.Right && _trayMenu != null)
+            {
+                LogLine($"sidebar menu at {e.X},{e.Y}");
+                _trayMenu.Show(this, e.Location);
+            }
+            return;
+        }
         IntPtr h = _deck[idx];
         if (h == IntPtr.Zero) return;
         LogLine($"mousedown btn={e.Button} loc={e.Location} idx={idx}");
@@ -3968,6 +4088,7 @@ public sealed class SidebarForm : Form
             sb.AppendLine($"layout=n={n} style={styleIdx}");
             sb.AppendLine("mdir=" + string.Join(",", _masterDir.OrderBy(k => k.Key).Select(k => k.Key + ":" + k.Value)));   // 1.5: 每个窗数记住的主窗方向
             sb.AppendLine("frameFit=" + FrameFits.Key(_frameFit));   // 1.7: 虚拟屏显示方式 fill|width|height|contain（默认 fill 铺满）
+            sb.AppendLine($"taskbar={(_takeTaskbar ? 1 : 0)}");   // 1.8: 接管任务栏 1=已接管（任务栏隐藏、工作区整屏），0=不接管（默认）
             sb.AppendLine("nav=" + Center(Rectangle.Empty) + "|" + Center(Rectangle.Empty) + "|" + Center(_closeRect));
             sb.AppendLine("tiledList=" + string.Join(" || ", _tiled.Select(TitleOf)));
             for (int i = 0; i < _deck.Count; i++)
