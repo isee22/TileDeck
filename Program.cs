@@ -233,6 +233,47 @@ internal static class Native
 
     [DllImport("user32.dll", SetLastError = true)]
     public static extern bool DestroyIcon(IntPtr hIcon);
+
+    // ---- 1.3: 真实桌面图标重排（跨进程读写资源管理器桌面 SysListView32）
+    public const uint LVM_GETITEMCOUNT = 0x1004;
+    public const uint LVM_SETITEMPOSITION = 0x100F;
+    public const uint LVM_GETITEMPOSITION = 0x1010;
+    public const uint LVM_GETORIGIN = 0x1029;
+    public const uint LVM_GETITEMSPACING = 0x1033;
+    public const uint LVM_SETITEMPOSITION32 = 0x1031;
+    public const uint LVM_GETITEMTEXTW = 0x1073;
+    public const long LVS_AUTOARRANGE = 0x0100L;
+    public const int GWL_STYLE = -16;
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string cls, string title);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr SendMessageTimeoutW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
+    public static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int idx, IntPtr val);
+
+    [DllImport("user32.dll")]
+    public static extern uint GetDpiForWindow(IntPtr hWnd);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern IntPtr VirtualAllocEx(IntPtr hProc, IntPtr addr, IntPtr size, uint type, uint prot);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern bool VirtualFreeEx(IntPtr hProc, IntPtr addr, IntPtr size, uint type);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern bool WriteProcessMemory(IntPtr hProc, IntPtr addr, byte[] buf, IntPtr size, out IntPtr written);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern bool ReadProcessMemory(IntPtr hProc, IntPtr addr, byte[] buf, IntPtr size, out IntPtr read);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern bool CloseHandle(IntPtr h);
 }
 
 [ComImport, Guid("46eb5926-582e-4017-9fdf-e8998daa0950"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -837,16 +878,8 @@ internal sealed class PreviewPopup : Form
     }
 }
 
-internal sealed class DeskItem
-{
-    public string Name = "", Path = "", Type = "其他";
-    public int Rank;
-    public Bitmap? Icon;
-    public Rectangle Rect;
-}
-
-/// <summary>1.0: 读取真实桌面（用户桌面 + 公共桌面）的图标列表，按类型归类；只读，不改动真实桌面。</summary>
-internal static class DesktopLoader
+/// <summary>1.3: 把真实桌面（用户桌面 + 公共桌面目录）里的图标名字归类成「类型 + rank」，供真实桌面网格分类排序使用。</summary>
+internal static class DesktopTypeMap
 {
     private static readonly HashSet<string> DocExt = new(StringComparer.OrdinalIgnoreCase)
         { ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".pdf", ".txt", ".md", ".wps", ".et", ".dps", ".csv", ".rtf", ".one", ".xmind", ".epub" };
@@ -859,16 +892,23 @@ internal static class DesktopLoader
 
     public const string TypeFolder = "文件夹";
 
-    public static List<DeskItem> Load()
+    private static readonly Dictionary<string, string> SpecialNames = new(StringComparer.Ordinal)
     {
-        var items = new List<DeskItem>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        // 仅测试/截图用：TILEDECK_DESKTOP_DIR 指定后只读取该目录（不读真实桌面，避免暴露隐私图标）
-        string? overrideDir = Environment.GetEnvironmentVariable("TILEDECK_DESKTOP_DIR");
-        string[] dirs = !string.IsNullOrEmpty(overrideDir)
-            ? new[] { overrideDir }
-            : new[] { Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
-                      Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory) };
+        { "回收站", "系统工具" }, { "Recycle Bin", "系统工具" },
+        { "此电脑", "系统工具" }, { "This PC", "系统工具" },
+        { "控制面板", "系统工具" }, { "Control Panel", "系统工具" },
+        { "网络", "系统工具" }, { "Network", "系统工具" },
+    };
+
+    /// <summary>桌面显示名（快捷方式/网址不带扩展名）→ (类型, rank)。</summary>
+    public static Dictionary<string, (string Type, int Rank)> Load()
+    {
+        var map = new Dictionary<string, (string, int)>(StringComparer.Ordinal);
+        string[] dirs =
+        {
+            Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory),
+        };
         foreach (var dir in dirs)
         {
             if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) continue;
@@ -881,28 +921,25 @@ internal static class DesktopLoader
                 {
                     if ((fi.Attributes & FileAttributes.Hidden) != 0 || (fi.Attributes & FileAttributes.System) != 0) continue;
                     string p = fi.FullName;
-                    if (!seen.Add(p)) continue;
                     bool isDir = (fi.Attributes & FileAttributes.Directory) != 0;
                     string ext = fi.Extension.ToLowerInvariant();
                     string name = fi.Name;
                     if (!isDir && (ext == ".lnk" || ext == ".url")) name = Path.GetFileNameWithoutExtension(fi.Name);
+                    if (map.ContainsKey(name)) continue;
                     string type = Classify(path: p, ext: ext, isDir: isDir);
-                    items.Add(new DeskItem
-                    {
-                        Name = name,
-                        Path = p,
-                        Type = type,
-                        Rank = type == TypeFolder ? 5 : SidebarForm.TypeRankOf(type),
-                        Icon = LoadIcon(p),
-                    });
+                    int rank = type == TypeFolder ? 5 : SidebarForm.TypeRankOf(type);
+                    map[name] = (type, rank);
                 }
                 catch { }
             }
         }
-        return items;
+        return map;
     }
 
-    public static string Classify(string path, string ext, bool isDir)
+    public static string GuessSpecial(string name)
+        => SpecialNames.TryGetValue(name, out var t) ? t : SidebarForm.TypeOther;
+
+    private static string Classify(string path, string ext, bool isDir)
     {
         if (isDir) return TypeFolder;
         if (ext == ".lnk")
@@ -923,7 +960,7 @@ internal static class DesktopLoader
         return TypeByExt(ext) ?? SidebarForm.TypeOther;
     }
 
-    private static string? TypeByExt(string ext)
+    private static string TypeByExt(string ext)
     {
         if (DocExt.Contains(ext)) return "办公文档";
         if (ImgExt.Contains(ext)) return "设计图形";
@@ -948,346 +985,574 @@ internal static class DesktopLoader
         }
         catch { return false; }
     }
+}
 
-    /// <summary>系统图像列表里的 48px 大图标（带 alpha）；取不到就退回 32px 图标。</summary>
-    public static Bitmap? LoadIcon(string path)
-    {
-        try
-        {
-            var shfi = new Native.SHFILEINFO();
-            IntPtr res = Native.SHGetFileInfo(path, 0, ref shfi, (uint)Marshal.SizeOf<Native.SHFILEINFO>(), Native.SHGFI_SYSICONINDEX);
-            if (res != IntPtr.Zero && shfi.iIcon != 0)
-            {
-                Guid iid = typeof(IImageList).GUID;
-                if (Native.SHGetImageList(Native.SHIL_EXTRALARGE, ref iid, out var il) == 0 && il != null)
-                {
-                    IntPtr hicon = IntPtr.Zero;
-                    if (il.GetIcon(shfi.iIcon, Native.ILD_TRANSPARENT, ref hicon) == 0 && hicon != IntPtr.Zero)
-                    {
-                        using var tmp = Icon.FromHandle(hicon);
-                        var bmp = (Bitmap)tmp.ToBitmap().Clone();
-                        Native.DestroyIcon(hicon);
-                        return bmp;
-                    }
-                }
-            }
-            shfi = new Native.SHFILEINFO();
-            if (Native.SHGetFileInfo(path, 0, ref shfi, (uint)Marshal.SizeOf<Native.SHFILEINFO>(), Native.SHGFI_ICON | Native.SHGFI_LARGEICON) != IntPtr.Zero && shfi.hIcon != IntPtr.Zero)
-            {
-                using var tmp = Icon.FromHandle(shfi.hIcon);
-                var bmp = (Bitmap)tmp.ToBitmap().Clone();
-                Native.DestroyIcon(shfi.hIcon);
-                return bmp;
-            }
-        }
-        catch { }
-        return null;
-    }
+internal sealed class DeskIcon
+{
+    public int Index;
+    public string Name = "";
+    public string Key = "";
+    public int Occ;
+    public string Type = "";
+    public int Rank;
+    public int X, Y;
+}
+
+internal sealed class DeskGroupInfo
+{
+    public string Type = "";
+    public int Count;
+    public int BlockCols, BlockRows;   // 该类型的九宫格块大小（列数 × 行数）
+    public int Col, Row;               // 块左上角在可用网格里的列 / 行
+}
+
+internal sealed class DeskTarget
+{
+    public string Type = "";
+    public string Name = "";
+    public int Occ;
+    public int X, Y;
 }
 
 /// <summary>
-/// 1.0: 虚拟桌面视图 —— 没有选任何程序时铺满左侧工作区，压在 z 序最底部（壁纸之上、所有普通窗口之下）。
-/// 把真实桌面的快捷方式 / 文件夹 / 文件按「类型」分组倒序排成图标网格；只读取真实桌面目录，不改动真实桌面布局或设置，
-/// 双击图标用系统默认方式打开对应程序 / 文件；TileDeck 退出即关闭，一切恢复原样。
+/// 1.3: 真实桌面网格分类排序 —— 不画自绘「虚拟桌面」、不给桌面加任何背景 / 遮罩，
+/// 直接用资源管理器桌面的 SysListView32 把真实 Windows 桌面图标按「类型倒序」重排成网格：
+/// 每种类型一个独立的九宫格块（近方形），块与块之间空 1 格；块从左往右排，放不下换到下一带（空 1 行）。
+///
+/// 1.3 关键约束（实测）：桌面开着「对齐到网格」时 ListView 只接受系统图标网格点上的坐标（步距 = LVM_GETITEMSPACING，75×78），
+/// 其他坐标会被吸附；写到别的图标占着的格子时，原主人会被链式挤到下一格。
+/// 因此：① 排版直接建立在系统图标网格上（起点取现有图标共同的余数 = 系统网格锚点，格子 = spacing）；
+/// ② 写坐标分两阶段：先把要动的图标全部挪到屏幕下方的空暂存格，再逐个写到目标格（此时目标格必为空）。
+/// 退出时把仍停在我们摆放位置上的图标原样搬回启动前的位置（运行期间用户自己拖过的保留不动）。
 /// </summary>
-internal sealed class DesktopView : Form
+internal sealed class DesktopArranger
 {
-    private readonly SidebarForm _deck;
-    private readonly List<DeskItem> _items = new();
-    private readonly List<(Rectangle Bar, string Type, int Count)> _groupRects = new();
-    private readonly List<(Rectangle Cell, Rectangle Icon, DeskItem Item)> _cells = new();
-    private int _hover = -1, _selected = -1;
-    private int _lastClickIdx = -1;
-    private long _lastClickAt;
-    private float _s = 1f;
-    private Font? _fontTitle, _fontGroup, _fontName, _fontCaption;
-    private readonly System.Windows.Forms.Timer _reloadTimer;
+    private readonly Action<string> _log;
+    private IntPtr _lv, _defView, _hProc, _mem;
+    private uint _pid;
+    private double _f = 1.0;                 // 资源管理器 DPI 缩放
+    private Native.POINT _clientOrigin;      // 桌面 ListView 客户区左上角的屏幕坐标
+    private Native.POINT _scrollOrigin;      // 桌面 ListView 滚动原点（LVM_GETORIGIN）
+    private int _spacingX = 75, _spacingY = 78;
 
-    public DesktopView(SidebarForm deck)
+    // 每个图标（唯一键 = 名称 + \u0001 + 出现序，重名图标也能区分）的启动前原位置 / 我们最近一次摆放并回读到的实际位置
+    private readonly Dictionary<string, (int X, int Y)> _orig = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (int X, int Y)> _placed = new(StringComparer.Ordinal);
+    private HashSet<(int X, int Y)> _placedPosSet = new();
+
+    public bool Disabled;
+    public bool Ok;
+    public bool AutoWasOn;
+    public bool GridSnap;                    // 系统桌面开着「对齐到网格」→ 只能落在系统图标网格点上
+    public bool Fits = true;
+    public string Err = "";
+    public int TotalItems, Cols = 1, Rows = 1, CellW, CellH, StartX, StartY;
+    public List<DeskGroupInfo> Groups = new();
+    public List<DeskTarget> Targets = new();
+
+    private int _lastSig = -1, _lastCount = -1;
+    private long _lastAttemptAt;
+    private bool _restored;
+
+    public DesktopArranger(Action<string> log) { _log = log; }
+
+    private void Log(string s) { try { _log(s); } catch { } }
+
+    private static string KeyOf(string name, int occ) => name + "\u0001" + occ;
+
+    // ---------- 打开资源管理器桌面 ListView（跨进程）
+
+    private bool EnsureOpen()
     {
-        _deck = deck;
-        FormBorderStyle = FormBorderStyle.None;
-        StartPosition = FormStartPosition.Manual;
-        ShowInTaskbar = false;
-        TabStop = false;
-        Text = "";
-        BackColor = Th.Bg;
-        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-        ReloadItems();
-        _reloadTimer = new System.Windows.Forms.Timer { Interval = 10000 };
-        _reloadTimer.Tick += (_, _) => { if (Visible) ReloadItems(); };
-        _reloadTimer.Start();
-    }
-
-    public int ItemCount => _items.Count;
-
-    public List<(string Type, int Count)> Groups()
-        => _groupRects.Select(g => (g.Type, g.Count)).ToList();
-
-    public List<(string Type, string Name, Rectangle Rect)> ItemRects()
-        => _cells.Select(c => (c.Item.Type, c.Item.Name, c.Cell)).ToList();
-
-    protected override bool ShowWithoutActivation => true;
-
-    protected override CreateParams CreateParams
-    {
-        get
+        if (_lv != IntPtr.Zero && _hProc != IntPtr.Zero && Native.IsWindow(_lv)) return true;
+        CloseHandles();
+        _lv = IntPtr.Zero; _defView = IntPtr.Zero;
+        Native.EnumWindows((h, _) =>
         {
-            var cp = base.CreateParams;
-            cp.ExStyle |= 0x08000000 | 0x00000080; // WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
-            return cp;
+            IntPtr dv = Native.FindWindowExW(h, IntPtr.Zero, "SHELLDLL_DefView", null);
+            if (dv != IntPtr.Zero)
+            {
+                IntPtr list = Native.FindWindowExW(dv, IntPtr.Zero, "SysListView32", null);
+                if (list != IntPtr.Zero) { _defView = dv; _lv = list; return false; }
+            }
+            return true;
+        }, IntPtr.Zero);
+        if (_lv == IntPtr.Zero) { Err = "desktop listview not found"; return false; }
+        Native.GetWindowThreadProcessId(_lv, out _pid);
+        _hProc = Native.OpenProcess(0x0008 | 0x0010 | 0x0020 | 0x0400, false, _pid);
+        if (_hProc == IntPtr.Zero) { Err = "OpenProcess failed"; _lv = IntPtr.Zero; return false; }
+        _mem = Native.VirtualAllocEx(_hProc, IntPtr.Zero, (IntPtr)4096, 0x3000, 0x04);
+        if (_mem == IntPtr.Zero) { Err = "VirtualAllocEx failed"; CloseHandles(); _lv = IntPtr.Zero; return false; }
+        uint dpi = Native.GetDpiForWindow(_lv);
+        _f = dpi > 0 ? dpi / 96.0 : 1.0;
+        if (Math.Abs(_f - 1.0) < 0.02) _f = 1.0;
+        var c = new Native.POINT();
+        Native.ClientToScreen(_lv, ref c);
+        _clientOrigin = c;
+        _scrollOrigin = new Native.POINT();
+        var buf = new byte[8];
+        IntPtr rd;
+        IntPtr zp = (IntPtr)(_mem.ToInt64() + 2048);
+        if (Send(Native.LVM_GETORIGIN, IntPtr.Zero, zp) != IntPtr.Zero
+            && Native.ReadProcessMemory(_hProc, zp, buf, (IntPtr)8, out rd))
+        {
+            _scrollOrigin.X = BitConverter.ToInt32(buf, 0);
+            _scrollOrigin.Y = BitConverter.ToInt32(buf, 4);
         }
+        IntPtr sp = Send(Native.LVM_GETITEMSPACING, IntPtr.Zero, IntPtr.Zero);
+        long spv = sp.ToInt64();
+        if (spv > 0)
+        {
+            int sx = (short)(spv & 0xFFFF), sy = (short)((spv >> 16) & 0xFFFF);
+            if (sx >= 32 && sx <= 400) _spacingX = sx;
+            if (sy >= 32 && sy <= 400) _spacingY = sy;
+        }
+        Err = "";
+        return true;
     }
 
-    protected override void WndProc(ref Message m)
+    private void CloseHandles()
     {
-        if (m.Msg == 0x0021) { m.Result = (IntPtr)3; return; } // WM_MOUSEACTIVATE -> MA_NOACTIVATE
-        base.WndProc(ref m);
+        if (_mem != IntPtr.Zero && _hProc != IntPtr.Zero) { try { Native.VirtualFreeEx(_hProc, _mem, IntPtr.Zero, 0x8000); } catch { } }
+        _mem = IntPtr.Zero;
+        if (_hProc != IntPtr.Zero) { try { Native.CloseHandle(_hProc); } catch { } }
+        _hProc = IntPtr.Zero;
+        _defView = IntPtr.Zero;
     }
 
-    public void ReloadItems()
+    private IntPtr Send(uint msg, IntPtr w, IntPtr l, uint timeoutMs = 1500)
     {
-        var fresh = DesktopLoader.Load();
-        _items.Clear();
-        _items.AddRange(fresh);
-        _hover = -1;
-        _selected = -1;
-        LayoutItems();
-        Invalidate();
+        if (_lv == IntPtr.Zero) return IntPtr.Zero;
+        if (Native.SendMessageTimeoutW(_lv, msg, w, l, 0x0002, timeoutMs, out IntPtr res) == IntPtr.Zero) return IntPtr.Zero;
+        return res;
     }
 
-    public void ApplyTheme()
+    private int ReadCount() => (int)Send(Native.LVM_GETITEMCOUNT, IntPtr.Zero, IntPtr.Zero).ToInt64();
+
+    private string ReadItemName(int i)
     {
-        BackColor = Th.Bg;
-        Invalidate();
+        if (_mem == IntPtr.Zero) return "";
+        var item = new byte[96];
+        BitConverter.GetBytes((uint)0x1).CopyTo(item, 0);                      // LVIF_TEXT
+        BitConverter.GetBytes(i).CopyTo(item, 4);                              // iItem
+        BitConverter.GetBytes(0).CopyTo(item, 8);                              // iSubItem
+        BitConverter.GetBytes((long)(_mem.ToInt64() + 256)).CopyTo(item, 24);  // pszText
+        BitConverter.GetBytes(260).CopyTo(item, 32);                           // cchTextMax
+        IntPtr wr;
+        if (!Native.WriteProcessMemory(_hProc, _mem, item, (IntPtr)item.Length, out wr)) return "";
+        if (Send(Native.LVM_GETITEMTEXTW, (IntPtr)i, _mem) == IntPtr.Zero) return "";
+        var txt = new byte[520];
+        IntPtr rd;
+        if (!Native.ReadProcessMemory(_hProc, (IntPtr)(_mem.ToInt64() + 256), txt, (IntPtr)txt.Length, out rd)) return "";
+        string s = Encoding.Unicode.GetString(txt);
+        int z = s.IndexOf('\0');
+        return z >= 0 ? s.Substring(0, z) : s;
     }
 
-    protected override void OnFormClosed(FormClosedEventArgs e)
+    private bool ReadItemPos(int i, out int x, out int y)
     {
-        _reloadTimer.Stop();
-        _reloadTimer.Dispose();
-        foreach (var it in _items) { try { it.Icon?.Dispose(); } catch { } }
-        base.OnFormClosed(e);
+        x = y = 0;
+        if (_mem == IntPtr.Zero) return false;
+        IntPtr ptr = (IntPtr)(_mem.ToInt64() + 2048);
+        if (Send(Native.LVM_GETITEMPOSITION, (IntPtr)i, ptr) == IntPtr.Zero) return false;
+        var b = new byte[8]; IntPtr rd;
+        if (!Native.ReadProcessMemory(_hProc, ptr, b, (IntPtr)8, out rd)) return false;
+        x = BitConverter.ToInt32(b, 0); y = BitConverter.ToInt32(b, 4);
+        return true;
     }
 
-    protected override void OnSizeChanged(EventArgs e)
+    /// <summary>写一个图标的视图坐标并回读校验；优先 32 位接口（坐标不受 16 位限制），失败回退 16 位打包接口。</summary>
+    private bool WriteItemPosRaw(int i, int x, int y)
     {
-        base.OnSizeChanged(e);
-        LayoutItems();
+        if (_mem == IntPtr.Zero) return false;
+        var pt = new byte[8];
+        BitConverter.GetBytes(x).CopyTo(pt, 0); BitConverter.GetBytes(y).CopyTo(pt, 4);
+        IntPtr wr;
+        IntPtr ptr = (IntPtr)(_mem.ToInt64() + 3072);
+        bool wrote32 = false;
+        if (Native.WriteProcessMemory(_hProc, ptr, pt, (IntPtr)8, out wr))
+        {
+            Send(Native.LVM_SETITEMPOSITION32, (IntPtr)i, ptr);
+            wrote32 = true;
+        }
+        if (wrote32 && ReadItemPos(i, out int cx, out int cy) && Math.Abs(cx - x) <= 1 && Math.Abs(cy - y) <= 1) return true;
+        long lp = ((long)(y & 0xFFFF) << 16) | (uint)(x & 0xFFFF);
+        Send(Native.LVM_SETITEMPOSITION, (IntPtr)i, (IntPtr)lp);
+        return ReadItemPos(i, out cx, out cy) && Math.Abs(cx - x) <= 1 && Math.Abs(cy - y) <= 1;
     }
 
-    private int S(int v) => (int)Math.Round(v * _s);
+    private int ToViewX(int screenX) => (int)Math.Round(((screenX - _clientOrigin.X) / _f) + _scrollOrigin.X);
+    private int ToViewY(int screenY) => (int)Math.Round(((screenY - _clientOrigin.Y) / _f) + _scrollOrigin.Y);
 
-    private void LayoutItems()
+    private static int Sig(Rectangle w) => w.Width * 100000 + w.Height;
+
+    private List<DeskIcon> ReadAllItems()
     {
-        _s = DeviceDpi / 96f;
-        _groupRects.Clear();
-        _cells.Clear();
-        int w = ClientSize.Width, h = ClientSize.Height;
-        if (w < 160 || h < 120) return;
+        var list = new List<DeskIcon>();
+        int count = ReadCount();
+        if (count <= 0) return list;
+        var occ = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (int i = 0; i < count; i++)
+        {
+            string name = ReadItemName(i);
+            if (string.IsNullOrEmpty(name)) continue;
+            if (!ReadItemPos(i, out int px, out int py)) continue;
+            occ.TryGetValue(name, out int o);
+            occ[name] = o + 1;
+            list.Add(new DeskIcon { Index = i, Name = name, Key = KeyOf(name, o), Occ = o, X = px, Y = py });
+        }
+        return list;
+    }
 
-        int headerH = S(46);
-        int padX = S(28), padTop = S(18), padBottom = S(18);
-        int contentX = padX, contentW = w - 2 * padX;
-        int top = headerH + padTop, bottom = h - padBottom;
+    // ---------- 每 800ms 检查：首次 / 工作区变化 / 图标数量变化 / 被外部重置 → 重排
 
-        // 排序：类型 rank 倒序 → 类型名 → 图标名（升序）
-        var ordered = _items
+    public void Tick(Rectangle workspace)
+    {
+        if (Disabled) return;
+        if (workspace.Width < 200 || workspace.Height < 120) return;
+        if (!EnsureOpen()) { Ok = false; return; }
+        int count = ReadCount();
+        if (count <= 0) return;
+        bool hard = Sig(workspace) != _lastSig || count != _lastCount;
+        bool need = !Ok || hard || ArrangementLost();
+        if (!need) return;
+        if (!hard && Environment.TickCount64 - _lastAttemptAt < 2500) return;   // 失败 / 外部重置冷却，避免每 800ms 轰炸资源管理器
+        Arrange(workspace);
+    }
+
+    /// <summary>抽查首尾各 ≤16 个图标是否还在我们摆放的位置上：一个都不在 → 被外部整体重排（如系统刷新 / 改分辨率）。</summary>
+    private bool ArrangementLost()
+    {
+        if (_placedPosSet.Count == 0) return true;
+        int n = ReadCount();
+        if (n <= 0) return true;
+        int head = Math.Min(16, n), tailStart = Math.Max(0, n - 16);
+        int hits = 0, probes = 0;
+        for (int k = 0; k < head; k++)
+        {
+            probes++;
+            if (ReadItemPos(k, out int x, out int y) && _placedPosSet.Contains((x, y))) hits++;
+        }
+        for (int i = tailStart; i < n; i++)
+        {
+            if (i < head) continue;
+            probes++;
+            if (ReadItemPos(i, out int x, out int y) && _placedPosSet.Contains((x, y))) hits++;
+        }
+        return probes == 0 || hits == 0;
+    }
+
+    // ---------- 网格分类排版
+
+    /// <summary>从现有图标坐标反推系统图标网格的锚点（余数）：多数图标 x ≡ ax (mod spX)、y ≡ ay (mod spY) → 开着「对齐到网格」。</summary>
+    private static bool DetectGridAnchor(List<DeskIcon> items, int spX, int spY, out int ax, out int ay)
+    {
+        ax = ay = 0;
+        if (items.Count == 0 || spX <= 0 || spY <= 0) return false;
+        var hx = new Dictionary<int, int>();
+        var hy = new Dictionary<int, int>();
+        int prevX = 0, prevY = 0;
+        foreach (var it in items)
+        {
+            // 对首项之前的坐标用正模（C# 负数取模为负，这里手动归一）
+            prevX = ((it.X % spX) + spX) % spX;
+            prevY = ((it.Y % spY) + spY) % spY;
+            hx.TryGetValue(prevX, out int c1); hx[prevX] = c1 + 1;
+            hy.TryGetValue(prevY, out int c2); hy[prevY] = c2 + 1;
+        }
+        int bx = 0, bn = 0;
+        foreach (var kv in hx) if (kv.Value > bn) { bn = kv.Value; bx = kv.Key; }
+        int by = 0, bm = 0;
+        foreach (var kv in hy) if (kv.Value > bm) { bm = kv.Value; by = kv.Key; }
+        // 图标很少（≤4 个）时没有统计意义：只要它们的余数一致就认为是网格对齐的
+        int need = items.Count <= 4 ? items.Count : Math.Max(2, (int)Math.Ceiling(items.Count * 0.6));
+        if (bn < need || bm < need) return false;
+        ax = bx; ay = by;
+        return true;
+    }
+
+    /// <summary>≥ from 且 ≡ residue (mod step) 的最小整数。</summary>
+    private static int FirstAtLeast(int from, int residue, int step)
+    {
+        int m = step <= 0 ? 1 : step;
+        int r = ((from % m) + m) % m;
+        int res = ((residue % m) + m) % m;
+        int d = res - r;
+        if (d < 0) d += m;
+        return from + d;
+    }
+
+    /// <summary>一个类型的块形状：尽量接近正方形（按格子的物理宽高比平衡），不浪费空位。</summary>
+    private static (int Bc, int Br) BlockShape(int n, int cellW, int cellH)
+    {
+        if (n <= 1) return (1, 1);
+        double idealCols = Math.Sqrt(n * (double)Math.Max(1, cellH) / Math.Max(1, cellW));
+        int bc = Math.Max(1, (int)Math.Round(idealCols));
+        if (bc > n) bc = n;
+        int br = (n + bc - 1) / bc;
+        bc = (n + br - 1) / br;
+        return (bc, br);
+    }
+
+    /// <summary>把各类型块按「从左到右、放不下换带」摆进 cols×rows 的可用网格；放不下返回 false。</summary>
+    private static bool TryBlocks(List<(string Type, List<DeskIcon> Items)> groups, int cols, int rows,
+        int gapC, int gapR, int cellW, int cellH, List<(int Col, int Row, int Bc, int Br)> blocks)
+    {
+        int penC = 0, bandRow = 0, bandH = 0;
+        foreach (var g in groups)
+        {
+            var (bc, br) = BlockShape(g.Items.Count, cellW, cellH);
+            if (bc > cols) return false;                                     // 单组比整行还宽 → 交给退化布局
+            if (penC > 0 && penC + bc > cols)
+            {
+                penC = 0;
+                bandRow += bandH + gapR;
+                bandH = 0;
+            }
+            blocks.Add((penC, bandRow, bc, br));
+            bandH = Math.Max(bandH, br);
+            penC += bc + gapC;
+        }
+        return bandRow + bandH <= rows;
+    }
+
+    /// <summary>
+    /// 两阶段搬运：先把 ops 里所有图标挪到屏下方的空暂存格（列与网格对齐、行从当前所有图标最下方再空 2 格开始），
+    /// 再逐个写到目标坐标。写入目标格时所有目标格必然为空，不会被链式挤走。
+    /// </summary>
+    private bool MoveAll(List<(int Index, int X, int Y)> ops, int baseX, int baseY, int cellW, int cellH, int stageCols, out int verified)
+    {
+        verified = 0;
+        if (ops.Count == 0) return true;
+        if (_mem == IntPtr.Zero) return false;
+        int maxY = int.MinValue;
+        int cnt = ReadCount();
+        for (int i = 0; i < cnt; i++)
+            if (ReadItemPos(i, out int _, out int py) && py > maxY) maxY = py;
+        if (maxY == int.MinValue) maxY = baseY;
+        int sc = Math.Max(1, stageCols);
+        int stageY0 = maxY + cellH * 2;
+        var slots = new List<(int X, int Y)>(ops.Count);
+        for (int k = 0; k < ops.Count; k++)
+            slots.Add((baseX + (k % sc) * cellW, stageY0 + (k / sc) * cellH));
+
+        // 阶段一：全部进暂存格（连续失败 3 次就放弃，避免资源管理器无响应时长时间卡住）
+        int fails = 0;
+        for (int k = 0; k < ops.Count; k++)
+        {
+            if (WriteItemPosRaw(ops[k].Index, slots[k].X, slots[k].Y)) { fails = 0; continue; }
+            if (++fails >= 3) { Err = "stage failed"; return false; }
+        }
+        // 阶段二：逐个写到目标坐标（此时目标格全空）
+        fails = 0;
+        for (int k = 0; k < ops.Count; k++)
+        {
+            if (WriteItemPosRaw(ops[k].Index, ops[k].X, ops[k].Y)) { verified++; fails = 0; continue; }
+            if (++fails >= 3) break;
+        }
+        return verified == ops.Count;
+    }
+
+    private void SetAutoArrange(bool on)
+    {
+        if (_lv == IntPtr.Zero) return;
+        long style = Native.GetWindowLongPtr(_lv, Native.GWL_STYLE).ToInt64();
+        bool cur = (style & Native.LVS_AUTOARRANGE) != 0;
+        if (cur == on) return;
+        Native.SetWindowLongPtr(_lv, Native.GWL_STYLE, (IntPtr)(on ? (style | Native.LVS_AUTOARRANGE) : (style & ~Native.LVS_AUTOARRANGE)));
+    }
+
+    public void Arrange(Rectangle workspace)
+    {
+        if (Disabled) return;
+        _lastAttemptAt = Environment.TickCount64;
+        Err = "";
+        if (!EnsureOpen()) { Ok = false; return; }
+        var items = ReadAllItems();
+        int count = ReadCount();
+        if (items.Count == 0) { Err = "no desktop icons"; Ok = false; _lastCount = count; return; }
+        var pre = new List<(int Index, int X, int Y)>(items.Count);
+        foreach (var it in items) pre.Add((it.Index, it.X, it.Y));
+
+        var map = DesktopTypeMap.Load();
+        foreach (var it in items)
+        {
+            if (map.TryGetValue(it.Name, out var t)) { it.Type = t.Type; it.Rank = t.Rank; }
+            else { it.Type = DesktopTypeMap.GuessSpecial(it.Name); it.Rank = SidebarForm.TypeRankOf(it.Type); }
+            if (!_orig.ContainsKey(it.Key)) _orig[it.Key] = (it.X, it.Y);   // 第一次见到的位置 = 启动前原位置
+        }
+
+        // 排序：类型 rank 倒序 → 类型名倒序 → 图标名升序
+        var ordered = items
             .OrderByDescending(i => i.Rank)
-            .ThenBy(i => i.Type, StringComparer.Ordinal)
+            .ThenByDescending(i => i.Type, StringComparer.Ordinal)
             .ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase)
             .ThenBy(i => i.Name, StringComparer.Ordinal)
+            .ThenBy(i => i.Occ)
             .ToList();
-
-        // 以基准尺寸试排；总高度超出可用高度就整体等比缩小（图标 / 格子 / 分组条一起缩）
-        float k = 1f;
-        int totalH = 0;
-        for (int pass = 0; pass < 8; pass++)
+        var groups = new List<(string Type, List<DeskIcon> Items)>();
+        for (int i = 0; i < ordered.Count; )
         {
-            _groupRects.Clear();
-            _cells.Clear();
-            int cellW = Math.Max(S(56), (int)Math.Round(S(112) * k));
-            int iconSz = Math.Max(S(24), (int)Math.Round(S(56) * k));
-            int lineH = Math.Max(S(12), (int)Math.Round(S(19) * k));
-            int cellH = iconSz + S(8) + lineH * 2 + S(6);
-            int barH = Math.Max(S(20), (int)Math.Round(S(34) * k));
-            int cols = Math.Max(1, contentW / cellW);
-            int x0 = contentX + Math.Max(0, (contentW - cols * cellW) / 2);
-            int y = top;
-            int i = 0;
-            while (i < ordered.Count)
-            {
-                string ty = ordered[i].Type;
-                int j = i;
-                while (j < ordered.Count && ordered[j].Type == ty) j++;
-                var bar = new Rectangle(contentX, y, contentW, barH);
-                _groupRects.Add((bar, ty, j - i));
-                y += barH + S(8);
-                for (int q = i; q < j; q++)
-                {
-                    int m = q - i;
-                    int r = m / cols, c = m % cols;
-                    var cell = new Rectangle(x0 + c * cellW, y + r * cellH, cellW, cellH);
-                    var icon = new Rectangle(cell.X + (cellW - iconSz) / 2, cell.Y + S(2), iconSz, iconSz);
-                    _cells.Add((cell, icon, ordered[q]));
-                    ordered[q].Rect = cell;
-                }
-                int rows = (j - i + cols - 1) / cols;
-                y += rows * cellH + S(14);
-                i = j;
-            }
-            totalH = y - S(14) - top;
-            if (totalH <= bottom - top || k <= 0.42f) break;
-            float ratio = (float)(bottom - top) / Math.Max(1, totalH);
-            k = Math.Max(0.42f, k * ratio * 0.97f);
-        }
-    }
-
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        base.OnPaint(e);
-        var g = e.Graphics;
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        int w = ClientSize.Width, h = ClientSize.Height;
-        if (w <= 0 || h <= 0) return;
-        using (var lg = new LinearGradientBrush(new Rectangle(0, 0, w, h),
-            Th.IsLight ? Color.FromArgb(251, 252, 254) : Color.FromArgb(24, 26, 31),
-            Th.IsLight ? Color.FromArgb(236, 240, 246) : Color.FromArgb(16, 17, 21), 90f))
-            g.FillRectangle(lg, 0, 0, w, h);
-
-        _fontTitle ??= new Font("Microsoft YaHei UI", 12f, FontStyle.Bold, GraphicsUnit.Point);
-        _fontGroup ??= new Font("Microsoft YaHei UI", 10f, FontStyle.Bold, GraphicsUnit.Point);
-        _fontName ??= new Font("Microsoft YaHei UI", 8.5f, FontStyle.Regular, GraphicsUnit.Point);
-        _fontCaption ??= new Font("Microsoft YaHei UI", 8.5f, FontStyle.Regular, GraphicsUnit.Point);
-
-        // 顶栏
-        TextRenderer.DrawText(g, "桌面", _fontTitle, new Rectangle(S(28), S(10), S(120), S(34)), Th.Text,
-            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-        TextRenderer.DrawText(g, $"按类型分组 · 共 {_items.Count} 项 · 双击打开", _fontCaption,
-            new Rectangle(S(28) + S(66), S(10), Math.Max(10, w - S(28) * 2 - S(66)), S(34)), Th.Sub,
-            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-        using (var pen = new Pen(Th.Sep))
-            g.DrawLine(pen, 0, S(46), w, S(46));
-
-        if (_items.Count == 0)
-        {
-            TextRenderer.DrawText(g, "桌面上没有可显示的图标", _fontGroup, new Rectangle(0, 0, w, h), Th.Sub,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-            return;
+            int j = i;
+            while (j < ordered.Count && ordered[j].Type == ordered[i].Type) j++;
+            groups.Add((ordered[i].Type, ordered.GetRange(i, j - i)));
+            i = j;
         }
 
-        // 分组条
-        foreach (var grp in _groupRects)
+        // 网格几何
+        int vx0 = ToViewX(workspace.Left), vy0 = ToViewY(workspace.Top);
+        int vx1 = ToViewX(workspace.Right), vy1 = ToViewY(workspace.Bottom);
+        if (vx1 - vx0 < 240 || vy1 - vy0 < 180) { Err = "workspace too small"; Ok = false; return; }
+
+        int spX = _spacingX, spY = _spacingY;
+        bool snap = DetectGridAnchor(items, spX, spY, out int gax, out int gay);
+        int cellW, cellH, baseX, baseY, cols, rows;
+        if (snap)
         {
-            using (var path = RoundRect(grp.Bar, S(6)))
-            using (var fill = new SolidBrush(Th.BarBg))
-                g.FillPath(fill, path);
-            using (var acc = new SolidBrush(Th.Accent))
-                g.FillRectangle(acc, grp.Bar.X + S(2), grp.Bar.Y + S(8), S(4), Math.Max(2, grp.Bar.Height - S(16)));
-            var tr = new Rectangle(grp.Bar.X + S(14), grp.Bar.Y, grp.Bar.Width - S(76), grp.Bar.Height);
-            TextRenderer.DrawText(g, grp.Type, _fontGroup, tr, Th.BarText,
-                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-            var cr = new Rectangle(grp.Bar.Right - S(66), grp.Bar.Y, S(54), grp.Bar.Height);
-            TextRenderer.DrawText(g, grp.Count.ToString(), _fontName, cr, Th.Sub,
-                TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-        }
-
-        // 图标格
-        for (int i = 0; i < _cells.Count; i++)
-        {
-            var c = _cells[i];
-            if (i == _hover || i == _selected)
-            {
-                using var path = RoundRect(c.Cell, S(8));
-                using var fill = new SolidBrush(i == _selected
-                    ? (Th.IsLight ? Color.FromArgb(36, 37, 99, 235) : Color.FromArgb(60, 77, 163, 255))
-                    : (Th.IsLight ? Color.FromArgb(20, 37, 99, 235) : Color.FromArgb(34, 77, 163, 255)));
-                using var pen = new Pen(i == _selected ? Th.Accent : Color.FromArgb(110, Th.Accent), i == _selected ? 1.6f : 1f);
-                g.FillPath(fill, path);
-                g.DrawPath(pen, path);
-            }
-            if (c.Item.Icon != null)
-            {
-                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.DrawImage(c.Item.Icon, c.Icon);
-            }
-            var nr = new Rectangle(c.Cell.X + S(4), c.Icon.Bottom + S(4), c.Cell.Width - S(8), Math.Max(8, c.Cell.Bottom - c.Icon.Bottom - S(6)));
-            TextRenderer.DrawText(g, c.Item.Name, _fontName, nr, Th.Text,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.Top | TextFormatFlags.WordBreak |
-                TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-        }
-    }
-
-    private static GraphicsPath RoundRect(Rectangle r, float radius)
-    {
-        var path = new GraphicsPath();
-        float d = radius * 2;
-        if (d <= 1) { path.AddRectangle(r); return path; }
-        path.AddArc(r.X, r.Y, d, d, 180, 90);
-        path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
-        path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
-        path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
-        path.CloseFigure();
-        return path;
-    }
-
-    private int HitItem(Point p)
-    {
-        for (int i = 0; i < _cells.Count; i++)
-            if (_cells[i].Cell.Contains(p)) return i;
-        return -1;
-    }
-
-    protected override void OnMouseMove(MouseEventArgs e)
-    {
-        base.OnMouseMove(e);
-        int hi = HitItem(e.Location);
-        if (hi != _hover)
-        {
-            _hover = hi;
-            Cursor = hi >= 0 ? Cursors.Hand : Cursors.Default;
-            Invalidate();
-        }
-    }
-
-    protected override void OnMouseLeave(EventArgs e)
-    {
-        base.OnMouseLeave(e);
-        if (_hover >= 0) { _hover = -1; Invalidate(); }
-    }
-
-    protected override void OnMouseDown(MouseEventArgs e)
-    {
-        base.OnMouseDown(e);
-        if (e.Button != MouseButtons.Left) return;
-        int idx = HitItem(e.Location);
-        _selected = idx;
-        Invalidate();
-        if (idx < 0) return;
-        long now = Environment.TickCount64;
-        if (_lastClickIdx == idx && now - _lastClickAt <= 550)
-        {
-            _lastClickIdx = -1;
-            Launch(_cells[idx].Item);
+            cellW = spX; cellH = spY;
+            baseX = FirstAtLeast(vx0, gax, spX);
+            baseY = FirstAtLeast(vy0, gay, spY);
+            // 图标中心必须落在工作区内（避免列/行压到右侧 deck 或伸出任务栏外）
+            cols = Math.Max(1, (vx1 - baseX - spX / 2) / spX + 1);
+            rows = Math.Max(1, (vy1 - baseY - spY / 2) / spY + 1);
         }
         else
         {
-            _lastClickIdx = idx;
-            _lastClickAt = now;
+            cellW = spX + 16; cellH = spY + 10;
+            baseX = vx0 + 8; baseY = vy0 + 8;
+            cols = Math.Max(1, (vx1 - baseX) / cellW);
+            rows = Math.Max(1, (vy1 - baseY) / cellH);
         }
+
+        // 网格分类排版：每种类型一个独立九宫格块；先留 1 格空隙排，排不下再试无空隙，再排不下退化为整体连续网格
+        var blocks = new List<(int Col, int Row, int Bc, int Br)>();
+        bool fits = TryBlocks(groups, cols, rows, 1, 1, cellW, cellH, blocks);
+        if (!fits) fits = TryBlocks(groups, cols, rows, 0, 1, cellW, cellH, blocks);
+
+        var plan = new List<(DeskIcon It, int X, int Y)>(ordered.Count);
+        if (fits)
+        {
+            for (int gi = 0; gi < groups.Count; gi++)
+            {
+                var blk = blocks[gi];
+                var g = groups[gi].Items;
+                for (int m = 0; m < g.Count; m++)
+                {
+                    int c = blk.Col + (m % blk.Bc);
+                    int r = blk.Row + (m / blk.Bc);
+                    plan.Add((g[m], baseX + c * cellW, baseY + r * cellH));
+                }
+            }
+        }
+        else
+        {
+            blocks.Clear();
+            for (int gi = 0, m0 = 0; gi < groups.Count; gi++)
+            {
+                int n = groups[gi].Items.Count;
+                blocks.Add((0, m0 / cols, cols, (n + cols - 1) / cols));
+                m0 += n;
+            }
+            for (int m = 0; m < ordered.Count; m++)
+                plan.Add((ordered[m], baseX + (m % cols) * cellW, baseY + (m / cols) * cellH));
+        }
+
+        // 桌面原本开着「自动排列图标」→ 运行时临时去掉 LVS_AUTOARRANGE（退出还原）
+        long style = Native.GetWindowLongPtr(_lv, Native.GWL_STYLE).ToInt64();
+        if ((style & Native.LVS_AUTOARRANGE) != 0)
+        {
+            AutoWasOn = true;
+            SetAutoArrange(false);
+        }
+
+        var ops = new List<(int Index, int X, int Y)>(plan.Count);
+        foreach (var p in plan) ops.Add((p.It.Index, p.X, p.Y));
+        bool moved = MoveAll(ops, baseX, baseY, cellW, cellH, cols, out int verified);
+        if (!moved)
+        {
+            // 半拉子状态回滚到重排前的位置
+            Err = $"verify failed {verified}/{plan.Count}";
+            Ok = false;
+            MoveAll(pre, baseX, baseY, cellW, cellH, cols, out int back);
+            Log($"desksort arrange FAIL {Err} rollback={back}/{pre.Count}");
+            _lastAttemptAt = Environment.TickCount64;
+            _lastSig = Sig(workspace);
+            _lastCount = count;
+            return;
+        }
+
+        // 读回每项实际位置，记入 _placed（退出还原 / 用户拖动判定依据）
+        _placed.Clear();
+        _placedPosSet = new HashSet<(int X, int Y)>();
+        Targets = new List<DeskTarget>(plan.Count);
+        for (int k = 0; k < plan.Count; k++)
+        {
+            var p = plan[k];
+            int ax = p.X, ay = p.Y;
+            if (ReadItemPos(p.It.Index, out int cx, out int cy)) { ax = cx; ay = cy; }
+            _placed[p.It.Key] = (ax, ay);
+            _placedPosSet.Add((p.X, p.Y));
+            Targets.Add(new DeskTarget { Type = p.It.Type, Name = p.It.Name, Occ = p.It.Occ, X = p.X, Y = p.Y });
+        }
+        Groups = new List<DeskGroupInfo>(groups.Count);
+        for (int gi = 0; gi < groups.Count; gi++)
+        {
+            var blk = blocks[gi];
+            Groups.Add(new DeskGroupInfo
+            {
+                Type = groups[gi].Type, Count = groups[gi].Items.Count,
+                BlockCols = blk.Bc, BlockRows = blk.Br, Col = blk.Col, Row = blk.Row,
+            });
+        }
+        TotalItems = plan.Count;
+        Cols = cols; Rows = rows; CellW = cellW; CellH = cellH; StartX = baseX; StartY = baseY;
+        GridSnap = snap; Fits = fits; Ok = true;
+        _lastSig = Sig(workspace);
+        _lastCount = count;
+        Log($"desksort arrange items={plan.Count} groups={groups.Count} grid={cols}x{rows} cell={cellW}x{cellH} start={baseX},{baseY} snap={(snap ? 1 : 0)} fits={(fits ? 1 : 0)} auto={(AutoWasOn ? 1 : 0)} verified={verified}");
     }
 
-    private void Launch(DeskItem it)
+    // ---------- 退出还原
+
+    public void Restore()
     {
+        if (_restored) return;
+        _restored = true;
+        if (Disabled) { CloseHandles(); return; }
         try
         {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(it.Path) { UseShellExecute = true });
-            _deck.LogLine($"desktop launch [{it.Name}] type={it.Type}");
+            if (_orig.Count == 0) { CloseHandles(); return; }
+            if (!EnsureOpen()) { Log("desksort restore skip: " + Err); CloseHandles(); return; }
+            var items = ReadAllItems();
+            var ops = new List<(int Index, int X, int Y)>();
+            int kept = 0, already = 0;
+            foreach (var it in items)
+            {
+                if (!_orig.TryGetValue(it.Key, out var o)) continue;
+                if (_placed.TryGetValue(it.Key, out var p) && (Math.Abs(it.X - p.X) > 2 || Math.Abs(it.Y - p.Y) > 2))
+                {
+                    kept++;   // 运行期间用户自己拖过 / 系统挪过 → 保留它现在的位置
+                    continue;
+                }
+                if (it.X == o.X && it.Y == o.Y) { already++; continue; }
+                ops.Add((it.Index, o.X, o.Y));
+            }
+            int verified = 0;
+            if (ops.Count > 0)
+            {
+                int cw = CellW > 0 ? CellW : _spacingX, ch = CellH > 0 ? CellH : _spacingY;
+                int bx = CellW > 0 ? StartX : 0, by = CellH > 0 ? StartY : 0;
+                int sc = Cols > 0 ? Cols : 8;
+                if (!MoveAll(ops, bx, by, cw, ch, sc, out verified))
+                    Log($"desksort restore partial {verified}/{ops.Count}");
+            }
+            if (AutoWasOn) SetAutoArrange(true);
+            AutoWasOn = false;
+            Ok = false;
+            Log($"desksort restore restored={verified}/{ops.Count} already={already} kept={kept} orig={_orig.Count}");
         }
-        catch (Exception ex)
-        {
-            _deck.LogLine($"desktop launch FAIL [{it.Name}]: {ex.GetType().Name}: {ex.Message}");
-        }
+        catch (Exception ex) { Log("desksort restore EX " + ex.Message); }
+        finally { CloseHandles(); }
     }
 }
 
@@ -1305,8 +1570,8 @@ public sealed class SidebarForm : Form
     private static Color WarnColor => Th.Warn;
 
     private readonly bool _reserveWorkArea;
-    // 1.0: 虚拟桌面视图（没有并排窗口时显示在左侧工作区；退出 TileDeck 即关闭）
-    private DesktopView? _deskView;
+    // 1.3: 真实桌面图标网格分类排序（不画假桌面 / 不加背景，直接重排真实桌面图标成一个个类型九宫格块；退出还原）
+    private DesktopArranger? _deskArranger;
     private readonly bool _noDesktop = Environment.GetEnvironmentVariable("TILEDECK_NO_DESKTOP") == "1";
     private readonly string _logPath = Environment.GetEnvironmentVariable("TILEDECK_LOG");
     private readonly string _filter = Environment.GetEnvironmentVariable("TILEDECK_FILTER");
@@ -1434,7 +1699,7 @@ public sealed class SidebarForm : Form
                  ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Opaque, true);
 
         _timer = new System.Windows.Forms.Timer { Interval = 800 };
-        _timer.Tick += (_, _) => { TryRefresh(); };
+        _timer.Tick += (_, _) => { TryRefresh(); TickDesktop(); };
         _hoverTimer = new System.Windows.Forms.Timer { Interval = 140 };
         _hoverTimer.Tick += (_, _) => { _hoverTimer!.Stop(); ShowHoverPreview(); };
         _zFixTimer = new System.Windows.Forms.Timer { Interval = 150 };
@@ -1581,6 +1846,10 @@ public sealed class SidebarForm : Form
         LayoutRects();
         _chipN = _tiled.Count;
 
+        // 1.3: 真实桌面网格分类排序（TILEDECK_NO_DESKTOP=1 时只记录状态 desksort=0|disabled、不碰真实桌面）
+        _deskArranger = new DesktopArranger(LogLine) { Disabled = _noDesktop };
+        if (!_noDesktop) TickDesktop();
+
         // 0.6: 监听系统「窗口要开始移动/缩放」事件 → 平铺窗口的拖动被取消（只保留分隔条拖动）
         _moveHookProc = OnMoveSizeEvent;
         _moveHook = Native.SetWinEventHook(Native.EVENT_SYSTEM_MOVESIZESTART, Native.EVENT_SYSTEM_MOVESIZEEND,
@@ -1591,6 +1860,19 @@ public sealed class SidebarForm : Form
         LogState();
         _timer.Start();
         SetupTray();
+    }
+
+    // ------------------------------------------------------------------ 1.3 真实桌面图标网格分类排序
+
+    /// <summary>1.3: 每 800ms / 工作区变化时驱动真实桌面重排；状态变化时刷新 state.txt。</summary>
+    private void TickDesktop()
+    {
+        if (_deskArranger == null || _deskArranger.Disabled) return;
+        if (_workspace.Width < 200) return;
+        bool wasOk = _deskArranger.Ok;
+        int before = _deskArranger.Targets.Count;
+        _deskArranger.Tick(_workspace);
+        if (_deskArranger.Ok != wasOk || _deskArranger.Targets.Count != before) LogStateQuiet();
     }
 
     // ------------------------------------------------------------------ 1.2 托盘图标（右下角程序菜单）
@@ -1606,7 +1888,7 @@ public sealed class SidebarForm : Form
             _trayReset = new ToolStripMenuItem("重置窗口比例", null, (_, _) => ResetProportions());
             _trayClear = new ToolStripMenuItem("清空并排（还原窗口）", null, (_, _) => ClearAllTiled());
             var exit = new ToolStripMenuItem("退出 TileDeck", null, (_, _) => Close());
-            _trayMenu.Items.Add(new ToolStripMenuItem("TileDeck 1.2") { Enabled = false });
+            _trayMenu.Items.Add(new ToolStripMenuItem("TileDeck 1.3") { Enabled = false });
             _trayMenu.Items.Add(new ToolStripSeparator());
             _trayMenu.Items.Add(_trayThemeLight);
             _trayMenu.Items.Add(_trayThemeDark);
@@ -1725,11 +2007,11 @@ public sealed class SidebarForm : Form
             try { _backdrop.Close(); _backdrop.Dispose(); } catch { }
             _backdrop = null;
         }
-        // 1.0: 退出时关掉虚拟桌面视图（只是关我们自己的普通窗口，真实桌面/用户窗口一律不动）
-        if (_deskView != null)
+        // 1.3: 退出时把真实桌面图标还原到启动前的位置
+        if (_deskArranger != null)
         {
-            try { _deskView.Close(); _deskView.Dispose(); } catch { }
-            _deskView = null;
+            try { _deskArranger.Restore(); } catch { }
+            _deskArranger = null;
         }
         // 0.8: 退出时把还留在并排里的窗口还原到加入前的原位置（不再有「被 deck 最小化」的窗口要恢复）
         foreach (var h in _origState.Keys.ToList()) RestoreOriginal(h);
@@ -1902,25 +2184,6 @@ public sealed class SidebarForm : Form
         return Math.Max(0, cy - yStart);
     }
 
-    /// <summary>1.0: 工作区「虚拟桌面」视图的显隐 / 位置 / z 序维护。没有任何并排窗口时显示，有并排时隐藏。</summary>
-    private void SyncDesktopView()
-    {
-        if (_noDesktop || !IsHandleCreated) return;
-        bool vis = _deskView != null && _deskView.Visible;
-        bool want = _tiled.Count == 0 && _workspace.Width > 200 && _workspace.Height > 120;
-        if (!want)
-        {
-            if (vis) { _deskView.Hide(); LogStateQuiet(); }
-            return;
-        }
-        if (_deskView == null) _deskView = new DesktopView(this);
-        if (_deskView.Bounds != _workspace) _deskView.Bounds = _workspace;
-        if (!vis) { _deskView.Show(); LogStateQuiet(); }
-        // 始终压在 z 序最底：壁纸之上、所有普通窗口之下（不抢焦点，不挡用户自己打开的窗口）
-        Native.SetWindowPos(_deskView.Handle, Native.HWND_BOTTOM, 0, 0, 0, 0,
-            Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
-    }
-
     // ------------------------------------------------------------------ 毛玻璃背景层 / 侧栏宽度
 
     private void SyncBackdrop()
@@ -2009,7 +2272,7 @@ public sealed class SidebarForm : Form
         }
         LayoutRects();
         ApplyLayout(false, IntPtr.Zero, false);
-        SyncDesktopView();
+        TickDesktop();   // 1.3: 工作区宽度变了 → 真实桌面网格分类重排（按新可用网格重算）
         Invalidate();
     }
 
@@ -2104,7 +2367,6 @@ public sealed class SidebarForm : Form
         EnsureFramesZ();
         SyncGutters();
         RefreshPreview();
-        SyncDesktopView();   // 1.0: 没有任何并排窗口时，工作区显示「虚拟桌面」（按类型分组的桌面图标网格）
         Invalidate();
         if (changed) LogState();
     }
@@ -2204,7 +2466,6 @@ public sealed class SidebarForm : Form
     {
         if (h == Handle) return false;
         if (_backdrop != null && h == _backdrop.Handle) return false;
-        if (_deskView != null && h == _deskView.Handle) return false;
         if (!Native.IsWindowVisible(h)) return false;
         // 0.5: 不再因最小化排除窗口 —— 被 deck 最小化的窗口仍然要留在九宫格里（缩略图由 DWM 照常渲染）
         bool iconic = Native.IsIconic(h);
@@ -3110,7 +3371,6 @@ public sealed class SidebarForm : Form
         if (_backdrop != null) { _backdrop.ReapplyGlass(); _backdrop.Invalidate(); }
         foreach (var f in _frames) f.Invalidate();
         if (_preview != null) { _preview.BackColor = Th.Cell; _preview.Invalidate(); }
-        if (_deskView != null) _deskView.ApplyTheme();
         foreach (var gf in _gutterForms) { gf.BackColor = Th.Accent; gf.Invalidate(); }
         LogLine($"theme={(_glassOn ? "glass" : "solid")} light={(Th.IsLight ? 1 : 0)}");
         if (_trayThemeLight != null) _trayThemeLight.Checked = Th.IsLight;
@@ -3310,22 +3570,28 @@ public sealed class SidebarForm : Form
             }
             foreach (var c in _chips)
                 sb.AppendLine($"chip={c.Kind}:{c.Index}:{c.Rect.X + c.Rect.Width / 2},{c.Rect.Y + c.Rect.Height / 2}:{c.Text}");
-            // 1.0: 虚拟桌面视图状态（deskwin=hwnd|x,y,w,h|visible|items；deskgroupK=类型|数量；deskitemK=类型|名称|x,y,w,h）
-            if (_deskView != null && _deskView.IsHandleCreated)
+            // 1.3: 真实桌面网格分类排序状态（1.3 起按系统图标网格排、两阶段搬运）
+            //   desksort=1|总数|可用网格列x行|格宽x格高|网格起点X,起点Y|autoWasOn|gridSnap|fits   或   desksort=0|disabled  或  desksort=-1|错误
+            //   deskgroupK=类型|数量|块列x块行|块起列,块起行
+            //   deskitemK=类型|名称|视图x,视图y|同名出现序   （视图坐标 = 真实桌面 ListView 坐标；按排版顺序列出）
+            var da = _deskArranger;
+            if (da == null) sb.AppendLine("desksort=0|off");
+            else if (da.Disabled) sb.AppendLine("desksort=0|disabled");
+            else if (da.Ok)
             {
-                var dr = _deskView.Bounds;
-                sb.AppendLine($"deskwin=0x{_deskView.Handle.ToInt64():X}|{dr.X},{dr.Y},{dr.Width},{dr.Height}|{(_deskView.Visible ? 1 : 0)}|{_deskView.ItemCount}");
-                var dg = _deskView.Groups();
-                for (int k = 0; k < dg.Count; k++)
-                    sb.AppendLine($"deskgroup{k}={dg[k].Type}|{dg[k].Count}");
-                var di = _deskView.ItemRects();
-                for (int k = 0; k < di.Count; k++)
+                sb.AppendLine($"desksort=1|{da.TotalItems}|{da.Cols}x{da.Rows}|{da.CellW}x{da.CellH}|{da.StartX},{da.StartY}|{(da.AutoWasOn ? 1 : 0)}|{(da.GridSnap ? 1 : 0)}|{(da.Fits ? 1 : 0)}");
+                for (int k = 0; k < da.Groups.Count; k++)
                 {
-                    var it = di[k];
-                    sb.AppendLine($"deskitem{k}={it.Type}|{it.Name}|{it.Rect.X},{it.Rect.Y},{it.Rect.Width},{it.Rect.Height}");
+                    var g = da.Groups[k];
+                    sb.AppendLine($"deskgroup{k}={g.Type}|{g.Count}|{g.BlockCols}x{g.BlockRows}|{g.Col},{g.Row}");
+                }
+                for (int k = 0; k < da.Targets.Count; k++)
+                {
+                    var it = da.Targets[k];
+                    sb.AppendLine($"deskitem{k}={it.Type}|{it.Name}|{it.X},{it.Y}|{it.Occ}");
                 }
             }
-            else sb.AppendLine("deskwin=");
+            else sb.AppendLine($"desksort=-1|{da.Err}");
             for (int i = 0; i < _gutters.Count; i++)
             {
                 var gf = i < _gutterForms.Count ? _gutterForms[i] : null;
