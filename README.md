@@ -1,18 +1,43 @@
-# TileDeck 0.8（Windows 窗口坞：右侧缩略图 + 左侧主工作区平铺）
+# TileDeck 0.9（Windows 窗口坞：右侧缩略图 + 左侧主工作区平铺）
 
-右侧一列窗口缩略图（DWM 实时画面；宽 ≥ 220px 是 **2 列 × 5 行**，拖窄到 < 220px 自动变 **1 列 × 6 行**），左侧是主工作区：
-**左键 = 切到单窗铺满（该窗口成为主窗）；右键 = 把该窗口加入并排（依次 2、3、4……，后加入的是小窗）**，再次右键已加入的窗口则移出并排。
+右侧一列窗口缩略图（DWM 实时画面；宽 ≥ 220px 是 **2 列**，拖窄到 < 220px 自动变 **1 列**），**按窗口类型分组显示**：
+左侧是主工作区：**左键 = 切到单窗铺满（该窗口成为主窗）；右键 = 把该窗口加入并排（依次 2、3、4……，后加入的是小窗）**，再次右键已加入的窗口则移出并排。
 并排时可以在侧栏一键切换布局风格，也可以直接拖动窗口之间的分隔条调整大小。
 
 ## 界面预览
 
 | 3 窗 左1右2（主窗 70%） | 侧栏拖窄为 1 列 6 格 |
 |---|---|
-| ![3 窗左1右2](preview-0.8-3win.png) | ![1 列侧栏](preview-0.8-1col.png) |
+| ![3 窗左1右2](preview-0.9-3win.png) | ![1 列侧栏](preview-0.9-1col.png) |
 | 拖动分隔条调比例 | 三列 70/15/15 |
-| ![拖动分隔条](preview-0.8-drag.png) | ![三列](preview-0.8-3col.png) |
-| 悬停格子大预览 | 显示放大 100% 原始像素 |
-| ![悬停预览](preview-0.8-hover.png) | ![100% 放大](preview-0.8-zoom100.png) |
+| ![拖动分隔条](preview-0.9-drag.png) | ![三列](preview-0.9-3col.png) |
+| 按类型分组（浏览器 / 办公文档 / 开发工具 / 其他） | 显示放大 100% 原始像素 |
+| ![类型分组](preview-0.9-groups.png) | ![100% 放大](preview-0.9-zoom100.png) |
+| 悬停格子大预览 | |
+| ![悬停预览](preview-0.9-hover.png) | |
+
+**0.9 新增**：
+- **九宫格按窗口类型分组显示**：每种类型先是一条分组条（左侧蓝条 + 类型名 + 该类型窗口总数），同类型的窗口排在分组条下面（2 列 / 1 列不变）；不同组各自起行、组间留 6px；页面只画到最后一个窗口，不再画空框。
+- **排序规则改为类型倒序**：按固定优先级倒序（rank 高在前）**浏览器 → 电商工作台 → 聊天通讯 → 办公文档 → 开发工具 → 终端 → 文件管理 → 设计图形 → 影音播放 → 游戏 → 系统工具 → 其他**；
+  同一类型内仍是 程序名降序 → 窗口标题降序 → 句柄升序。不受打开顺序影响，窗口重开位置也不变。
+- **类型判定（按进程名，不区分大小写）**：
+
+| 类型 | 进程名（常见） |
+|---|---|
+| 浏览器 | chrome, msedge, firefox, brave, opera, vivaldi, chromium, arc, zen, 360se, 360chrome, qqbrowser, sogouexplorer, 2345explorer, ucbrowser, iexplore |
+| 电商工作台 | aliworkbench（千牛）, pddworkbench（拼多多）, qianniu, jinritemai, doudian, dianxiaomi, miaoshou, kwaishop, xiaodian, weimob, fxg |
+| 聊天通讯 | wechat / weixin / wechatappex, qq, tim, wxwork, feishu, lark, dingtalk, telegram, discord, slack, whatsapp, zoom, teams, skype, line |
+| 办公文档 | winword, excel, powerpnt, wps, et, wpp, wpspdf, onenote, outlook, acrobat, acrord32, foxitreader, obsidian, notion, typora, xmind, processon, notepad, wordpad, yuque |
+| 开发工具 | code, cursor, windsurf, trae, devenv, idea(64), pycharm(64), webstorm(64), goland(64), rider(64), clion(64), studio64, sublime_text, notepad++, zed, hbuilderx, dbeaver, navicat, postman, fiddler, sourcetree, githubdesktop, eclipse |
+| 终端 | windowsterminal, wt, pwsh, powershell, cmd, conhost, mintty, alacritty, wezterm, hyper, tabby, warp, putty, xshell, mobaxterm, finalshell, electerm, kitty |
+| 文件管理 | explorer, everything, totalcmd(64), winscp, filezilla, 7zfm, winrar, bandizip, teracopy, bcompare, doublecmd |
+| 设计图形 | photoshop, illustrator, figma, sketch, coreldrw, gimp, inkscape, krita, blender, mspaint, paintdotnet, canva, affinityphoto, affinitydesigner |
+| 影音播放 | potplayer, potplayermini(64), vlc, mpv, wmplayer, cloudmusic, qqmusic, kugou, spotify, bilibili, douyin, obs64, obs32, kmplayer, mpc-hc, mpc-be, itunes |
+| 游戏 | steam, epicgameslauncher, wegame, battlenet, uplay, origin, eadesktop, minecraft, javaw, leagueclient(ux) |
+| 系统工具 | win32calc, calc, taskmgr, snipaste, pixpin, ditto, quicklook, control, systemsettings, settings, regedit, mstsc, todesk, sunloginclient, rustdesk, anydesk, vmware, vmplayer, virtualboxvm |
+| 其他 | 以上都不匹配的默认归到这里 |
+
+  改分类只需要改 `Program.cs` 里的 `TypeTable` 这一张表（`(类型名, rank, 进程名数组)`）。
 
 **0.8 新增**：
 - **deck 重新变成单独的 app，不再强制接管**：删掉 0.5 的「独占显示」——启动 / 运行 / 退出都不再最小化用户自己打开的其它窗口，也不管它们的 z 序；
@@ -110,12 +135,16 @@
 - 收起时机：鼠标移出格子、左/右键按下、目标窗口不在当前页 / 已销毁（看门狗 `RefreshPreview` 也会检查）。
 - 日志：`preview=1|标题|x,y,w,h` 或 `preview=0`；事件行 `preview show target=[..] idx=N rect=..`。
 
-## 侧栏网格（0.8）
+## 侧栏网格与类型分组（0.8 / 0.9）
 
-- 宽度 ≥ 220px：2 列 × 5 行 = 每页 10 格（默认 240 → 每格 120 宽，缩略图 120×68 + 20 标题行）。
+- 宽度 ≥ 220px：2 列 = 每页 10 格（默认 240 → 每格 120 宽，缩略图 120×68 + 20 标题行）。
 - 宽度 < 220px：自动切 1 列 × 6 行 = 每页 6 格（拖到 150 → 每格 150 宽，缩略图约 150×84 + 20 标题行）。
 - 切换列数时把当前所有页面里的窗口拍平后按新每页格数重新分页，排序与所在位置（排序第几个）不变。
-- 无外边距、无间隔：格子左右贴屏幕边缘，第一行紧接 header（42px），列与列上下首尾相接，绘图里用 1px 圆角描边区分。
+- **按类型分组（0.9）**：每页从 `_headerRect` 下沿开始逐组排：每组先一条 24px 高的分组条（圆角深蓝底 + 左侧 3px 强调条 + 类型名 + 该类型窗口总数），组内格子按 2 列（或 1 列）首尾相接；组与组之间 6px 间隙；页面只画有窗口的格子，不再画空框。
+  - 例：默认 240 宽、一组「终端」4 个窗口时，分组条在 y=42..66，第一行格子中心 y = 66 + 88/2 = 110（x = 60 / 180），第二行 y = 198。
+  - 1 列（162 宽）时：分组条在 y=42..66，第一格中心 y = 66 + 111/2 = 121，第二格 y = 232。
+  - 分页方式不变：每页仍是 10 / 6 个窗口（按排序顺序切页）；同类型跨页时，下一页顶部会重新出现同名分组条，数量是该类型的窗口总数。
+- 无外边距、无间隔：格子左右贴屏幕边缘，第一行紧接分组条，列与列上下首尾相接，绘图里用 1px 圆角描边区分。
 
 ## 毛玻璃背景（0.4 保留）
 
@@ -125,7 +154,7 @@
 
 ## 行为细节
 
-- **固定排序（0.6）**：槽位 = 候选窗口按 **程序名降序 → 窗口标题降序 → 句柄升序** 排序后的位置。不受打开顺序影响。
+- **固定排序（0.6 / 0.9）**：槽位 = 候选窗口按 **类型倒序（见 0.9 类型表）→ 程序名降序 → 窗口标题降序 → 句柄升序** 排序后的位置。不受打开顺序影响。
 - **候选保留（0.6）**：窗口句柄只要 `IsWindow` 为真就留在候选里 —— 最小化、点 X 隐藏到托盘都不移除，句柄销毁才释放槽位。
 - **拖动拦截（0.6）**：平铺中的窗口进入系统移动/缩放循环即 `WM_CANCELMODE` 取消并重新套用布局；监听跳过本进程（分隔条 / 侧栏拖动不受影响）。
 - 分隔条手柄平时几乎全透明（Opacity 0.01，仍可点），悬停 0.55，拖动 0.85；不抢焦点。
@@ -154,7 +183,7 @@ dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile
 
 ## 调试（可选环境变量）
 
-- `TILEDECK_LOG=<文件路径>`：写入状态（`workspace`、`sbw` 侧栏宽、`glass`、`zoom`、`preview`、`backdrop`、`layout`、`tiledList`、`slotN=标题|cx|cy|thumb`（2 列 10 个 / 1 列 6 个）、`chip=Kind:Index:cx,cy:文本`、`gutterN`、`scaledN`、`expectN`）和事件行（`mousedown`、`applylayout`、`saveorig`、`restoreorig`、`grid cols=`、`zoom idx=`、`cellzoom`、`framepan`、`framepan drag`、`preview show`、`moveblock`、`dragbegin/dragend`、`deckdrag`）。
+- `TILEDECK_LOG=<文件路径>`：写入状态（`workspace`、`sbw` 侧栏宽、`glass`、`zoom`、`preview`、`backdrop`、`layout`、`tiledList`、`slotN=标题|cx|cy|thumb`（2 列 10 个 / 1 列 6 个）、`groupK=类型|总数|x,y,w,h`（当前页的分组条）、`chip=Kind:Index:cx,cy:文本`、`gutterN`、`scaledN`、`expectN`）和事件行（`mousedown`、`applylayout`、`saveorig`、`restoreorig`、`grid cols=`、`zoom idx=`、`cellzoom`、`framepan`、`framepan drag`、`preview show`、`moveblock`、`dragbegin/dragend`、`deckdrag`）。
 - `TILEDECK_FILTER=<标题前缀>`：只收标题以该前缀开头的窗口（自动化测试用，例如 `TD-Test`）。
 - `TILEDECK_DEBUG=1`：日志里追加每轮扫描到的候选窗口数。
 
@@ -162,4 +191,4 @@ dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile
 
 - `Program.cs` — 全部逻辑：WinForms + P/Invoke（`DwmRegisterThumbnail` 实时缩略图、`SHAppBarMessage` 停靠、`SetWindowCompositionAttribute` 亚克力、`SetWindowPos` 排版、`SetWinEventHook` 拖动拦截）。
   `Styles` 定义每种窗口数的分割树（2 窗 / 3 窗 70/30 权重），`GutterForm` 分隔条手柄，`TileFrame` 虚拟屏 / 放大帧（Fit、PanX/PanY、拖动平移、HUD），`PreviewPopup` 悬停大预览浮窗，`GlassBackdrop` 工作区毛玻璃层，`Acrylic` 封装亚克力开关。
-- `tests/`（脚手架在 `%TEMP%\tiledeck-test\`）：`test.ps1` 124 项断言覆盖启动（240 宽 / 2 列贴边）/ 不接管 / 悬停预览 / 单窗 / 2 窗左右+上下 70/30 / 3 窗 70/30 / 三列 70/15/15 / 原位还原 / 100%·150%·200% 档位（无 300%）/ 拖动与滚轮平移 / Ctrl+滚轮单格与封顶 / 分隔条 / 侧栏拖宽到 1 列再拖回 2 列 / 拖动拦截 / 隐藏保留 / 退出还原。
+- `tests/`（脚手架在 `%TEMP%\tiledeck-test\`）：`test.ps1` 125 项断言覆盖启动（240 宽 / 2 列贴边 / 分组条 group0=终端|4|0,42,240,24）/ 不接管 / 悬停预览 / 单窗 / 2 窗左右+上下 70/30 / 3 窗 70/30 / 三列 70/15/15 / 原位还原 / 100%·150%·200% 档位（无 300%）/ 拖动与滚轮平移 / Ctrl+滚轮单格与封顶 / 分隔条 / 侧栏拖宽到 1 列再拖回 2 列 / 拖动拦截 / 隐藏保留 / 退出还原。

@@ -773,6 +773,8 @@ public sealed class SidebarForm : Form
     private Rectangle _hintRect;
     private readonly Rectangle[] _cellRects = new Rectangle[MAX_SLOTS];
     private readonly Rectangle[] _thumbRects = new Rectangle[MAX_SLOTS];
+    // 0.9: 九宫格按窗口类型分组显示 —— 每组一条分组条（类型名 + 该类型窗口总数）
+    private readonly List<(Rectangle Rect, string Type, int Total)> _groupBars = new();
     private int _pad, _gap, _labelH;
 
     private Font _fontHeader, _fontLabel, _fontSmall;
@@ -828,6 +830,8 @@ public sealed class SidebarForm : Form
 
     // 0.6: 固定排序用的进程名缓存 + 平铺窗口拖动拦截（WinEvent hook）
     private readonly Dictionary<IntPtr, string> _procNames = new();
+    // 0.9: 固定排序用的类型缓存（进程名 → 类型）
+    private readonly Dictionary<IntPtr, string> _types = new();
     private IntPtr _moveHook;
     private Native.WinEventProcDelegate _moveHookProc;
 
@@ -1166,17 +1170,37 @@ public sealed class SidebarForm : Form
         int cellH = thumbH + _labelH;
         int top = _headerRect.Bottom;
 
-        for (int i = 0; i < _slots; i++)
+        // 0.9: 按类型分组排版 —— 每组先画一条分组条（类型名 + 数量），再按 2 列（或 1 列）排该组的格子；
+        //      不同组各自起行、组间留 S(6) 间隙；本页只排到最后一个非空窗口，不再画空框
+        _groupBars.Clear();
+        for (int i = 0; i < MAX_SLOTS; i++) { _cellRects[i] = Rectangle.Empty; _thumbRects[i] = Rectangle.Empty; }
+        int barH = S(24), grpGap = S(6);
+        var cur = _pages[_page];
+        int gy = top;
+        int i0 = 0;
+        while (i0 < _slots && cur[i0] != IntPtr.Zero)
         {
-            int r = i / _cols, c = i % _cols;
-            var cell = new Rectangle(c * cellW, top + r * cellH, cellW, cellH);
-            _cellRects[i] = cell;
-            _thumbRects[i] = new Rectangle(cell.X + S(3), cell.Y + S(3), cell.Width - S(6), thumbH - S(4));
+            string ty = TypeOf(cur[i0]);
+            int k = i0;
+            while (k < _slots && cur[k] != IntPtr.Zero && TypeOf(cur[k]) == ty) k++;
+            int cnt = k - i0;
+            if (i0 > 0) gy += grpGap;
+            var bar = new Rectangle(0, gy, w, barH);
+            _groupBars.Add((bar, ty, TotalOfType(ty)));
+            gy = bar.Bottom;
+            for (int j = 0; j < cnt; j++)
+            {
+                int r = j / _cols, c = j % _cols;
+                var cell = new Rectangle(c * cellW, gy + r * cellH, cellW, cellH);
+                _cellRects[i0 + j] = cell;
+                _thumbRects[i0 + j] = new Rectangle(cell.X + S(3), cell.Y + S(3), cell.Width - S(6), thumbH - S(4));
+            }
+            gy += ((cnt + _cols - 1) / _cols) * cellH;
+            i0 = k;
         }
-        for (int i = _slots; i < MAX_SLOTS; i++) { _cellRects[i] = Rectangle.Empty; _thumbRects[i] = Rectangle.Empty; }
 
         // style chips area (only while 2+ windows are tiled) + 显示放大 chips（0.6：只要有平铺窗口就常驻，所有排版都能选）
-        int gridBottom = _cellRects[_slots - 1].Bottom;
+        int gridBottom = gy;
         int y = gridBottom + S(12);
         _chips.Clear();
         _styleLabelRect = Rectangle.Empty;
@@ -1333,16 +1357,21 @@ public sealed class SidebarForm : Form
         _titles.Clear();
         foreach (var h in set) _titles[h] = ReadTitle(h);
 
-        // 0.6: 固定排序 —— 程序名降序 → 窗口标题降序 → 句柄升序。
+        // 0.9: 每个窗口归到一种类型（按进程名判定），供排序与分组条使用
+        foreach (var h in set) _types[h] = ClassifyType(ProcNameOf(h));
+
+        // 0.6/0.9: 固定排序 —— 类型倒序 → 程序名降序 → 窗口标题降序 → 句柄升序。
         //      槽位 = 排序位置：不管窗口按什么顺序打开 / 重开，显示位置都固定
         var ordered = new List<IntPtr>(set);
         ordered.Sort(CompareDeckOrder);
         if (!SameDeckOrder(ordered))
         {
             RebuildPages(ordered);
+            LayoutRects();   // 0.9: 页面内容变了 → 分组条 / 格子位置重排
             changed = true;
         }
         foreach (var dead in _procNames.Keys.Where(k => !set.Contains(k)).ToList()) _procNames.Remove(dead);
+        foreach (var dead in _types.Keys.Where(k => !set.Contains(k)).ToList()) _types.Remove(dead);
         foreach (var dead in _zoomByH.Keys.Where(k => !set.Contains(k)).ToList()) _zoomByH.Remove(dead);
         foreach (var dead in _origState.Keys.Where(k => !Native.IsWindow(k)).ToList()) _origState.Remove(dead);
 
@@ -1497,15 +1526,83 @@ public sealed class SidebarForm : Form
         return true;
     }
 
-    // ---- 0.6: 固定排序（程序名降序 → 标题降序 → 句柄升序）+ 分页重建
+    // ---- 0.9: 窗口类型表（按进程名判定，越靠前 rank 越高，按 rank 倒序分组显示）
+
+    private const string TypeOther = "其他";
+    private static readonly (string Name, int Rank, string[] Procs)[] TypeTable =
+    {
+        ("浏览器", 11, new[] { "chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "chromium", "arc", "zen",
+                               "360se", "360chrome", "360chromex", "qqbrowser", "sogouexplorer", "2345explorer", "ucbrowser", "iexplore" }),
+        ("电商工作台", 10, new[] { "aliworkbench", "pddworkbench", "qianniu", "jinritemai", "doudian", "dianxiaomi", "miaoshou",
+                                   "kwaishop", "xiaodian", "weimob", "fxg", "pddhelper", "pinduoduo" }),
+        ("聊天通讯", 9, new[] { "wechat", "weixin", "wechatappex", "qq", "tim", "wxwork", "feishu", "lark", "dingtalk", "telegram",
+                                "discord", "slack", "whatsapp", "zoom", "teams", "ms-teams", "skype", "line" }),
+        ("办公文档", 8, new[] { "winword", "excel", "powerpnt", "wps", "et", "wpp", "wpspdf", "onenote", "outlook", "acrobat", "acrord32",
+                                "foxitreader", "foxitphantompdf", "obsidian", "notion", "typora", "xmind", "processon", "notepad", "wordpad", "yuque" }),
+        ("开发工具", 7, new[] { "code", "cursor", "windsurf", "trae", "devenv", "idea", "idea64", "pycharm", "pycharm64", "webstorm",
+                                "webstorm64", "goland", "goland64", "rider", "rider64", "clion", "clion64", "studio64", "sublime_text",
+                                "notepad++", "zed", "hbuilderx", "dbeaver", "navicat", "postman", "fiddler", "sourcetree",
+                                "githubdesktop", "eclipse" }),
+        ("终端", 6, new[] { "windowsterminal", "wt", "pwsh", "powershell", "cmd", "conhost", "mintty", "alacritty", "wezterm", "hyper",
+                            "tabby", "warp", "putty", "xshell", "mobaxterm", "finalshell", "electerm", "kitty" }),
+        ("文件管理", 5, new[] { "explorer", "everything", "totalcmd", "totalcmd64", "winscp", "filezilla", "7zfm", "winrar", "bandizip",
+                                "teracopy", "bcompare", "doublecmd" }),
+        ("设计图形", 4, new[] { "photoshop", "illustrator", "figma", "sketch", "coreldrw", "gimp", "inkscape", "krita", "blender",
+                                "mspaint", "paintdotnet", "canva", "affinityphoto", "affinitydesigner" }),
+        ("影音播放", 3, new[] { "potplayer", "potplayermini", "potplayermini64", "vlc", "mpv", "wmplayer", "cloudmusic", "qqmusic", "kugou",
+                                "spotify", "bilibili", "douyin", "obs64", "obs32", "kmplayer", "mpc-hc", "mpc-be", "itunes" }),
+        ("游戏", 2, new[] { "steam", "epicgameslauncher", "wegame", "battlenet", "uplay", "origin", "eadesktop", "minecraft", "javaw",
+                            "leagueclient", "leagueclientux" }),
+        ("系统工具", 1, new[] { "win32calc", "calc", "taskmgr", "snipaste", "pixpin", "ditto", "quicklook", "control", "systemsettings",
+                                "settings", "regedit", "mstsc", "todesk", "sunloginclient", "rustdesk", "anydesk", "vmware", "vmplayer", "virtualboxvm" }),
+    };
+
+    private static string ClassifyType(string procName)
+    {
+        string p = (procName ?? "").ToLowerInvariant();
+        if (p.Length == 0) return TypeOther;
+        foreach (var row in TypeTable)
+            foreach (var x in row.Procs)
+                if (p == x) return row.Name;
+        return TypeOther;
+    }
+
+    private static int TypeRankOf(string type)
+    {
+        foreach (var row in TypeTable)
+            if (row.Name == type) return row.Rank;
+        return 0;   // 其他
+    }
+
+    private string TypeOf(IntPtr h)
+    {
+        if (_types.TryGetValue(h, out var t)) return t;
+        t = ClassifyType(ProcNameOf(h));
+        _types[h] = t;
+        return t;
+    }
+
+    private int TotalOfType(string ty)
+    {
+        int c = 0;
+        foreach (var pg in _pages)
+            foreach (var h in pg)
+                if (h != IntPtr.Zero && TypeOf(h) == ty) c++;
+        return c;
+    }
+
+    // ---- 0.6/0.9: 固定排序（类型倒序 → 程序名降序 → 标题降序 → 句柄升序）+ 分页重建
+    //      类型倒序：浏览器 → 电商工作台 → 聊天通讯 → 办公文档 → 开发工具 → 终端 → 文件管理 → 设计图形 → 影音播放 → 游戏 → 系统工具 → 其他
 
     private int CompareDeckOrder(IntPtr a, IntPtr b)
     {
-        int c = string.CompareOrdinal(ProcNameOf(b), ProcNameOf(a));   // 程序名降序
+        int c = TypeRankOf(TypeOf(b)).CompareTo(TypeRankOf(TypeOf(a)));   // 0.9: 类型倒序（rank 高的在前）
         if (c != 0) return c;
-        c = string.CompareOrdinal(TitleOf(b), TitleOf(a));             // 同程序：窗口标题降序
+        c = string.CompareOrdinal(ProcNameOf(b), ProcNameOf(a));          // 同类型：程序名降序
         if (c != 0) return c;
-        return a.ToInt64().CompareTo(b.ToInt64());                      // 再同：句柄升序，保证确定
+        c = string.CompareOrdinal(TitleOf(b), TitleOf(a));                // 同程序：窗口标题降序
+        if (c != 0) return c;
+        return a.ToInt64().CompareTo(b.ToInt64());                        // 再同：句柄升序，保证确定
     }
 
     private bool SameDeckOrder(List<IntPtr> ordered)
@@ -2334,6 +2431,7 @@ public sealed class SidebarForm : Form
     {
         if (_pages.Count <= 1) return;
         _page = (_page + delta + _pages.Count) % _pages.Count;
+        LayoutRects();   // 0.9: 新一页的分组/格子位置不同，先重排再挂缩略图
         SyncThumbs();
         Invalidate();
         LogState();
@@ -2371,12 +2469,29 @@ public sealed class SidebarForm : Form
         using (var pen = new Pen(SepColor))
             g.DrawLine(pen, 0, _headerRect.Bottom - 1, ClientSize.Width, _headerRect.Bottom - 1);
 
+        // 0.9: 分组条 —— 每种窗口类型一条：左侧强调条 + 类型名 + 该类型窗口总数
+        foreach (var gb in _groupBars)
+        {
+            using (var path = RoundRect(gb.Rect, 4 * _s))
+            using (var fill = new SolidBrush(GC(Color.FromArgb(32, 46, 70), 200)))
+                g.FillPath(fill, path);
+            using (var acc = new SolidBrush(Accent))
+                g.FillRectangle(acc, gb.Rect.X + S(2), gb.Rect.Y + S(6), S(3), gb.Rect.Height - S(12));
+            var tr = new Rectangle(gb.Rect.X + S(10), gb.Rect.Y, gb.Rect.Width - S(44), gb.Rect.Height);
+            TextRenderer.DrawText(g, gb.Type, _fontLabel, tr, TextColor,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            var nr = new Rectangle(gb.Rect.Right - S(38), gb.Rect.Y, S(32), gb.Rect.Height);
+            TextRenderer.DrawText(g, gb.Total.ToString(), _fontSmall, nr, SubText,
+                TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+        }
+
         var cur = _pages[_page];
         for (int i = 0; i < _slots; i++)
         {
             var cell = _cellRects[i];
             IntPtr h = cur[i];
-            bool inTiled = h != IntPtr.Zero && _tiled.Contains(h);
+            if (cell.IsEmpty || h == IntPtr.Zero) continue;   // 0.9: 分组排版后只画有窗口的格子（不再画空框）
+            bool inTiled = _tiled.Contains(h);
 
             using (var path = RoundRect(cell, 6 * _s))
             {
@@ -2385,12 +2500,6 @@ public sealed class SidebarForm : Form
                 g.DrawPath(border, path);
             }
 
-            if (h == IntPtr.Zero)
-            {
-                // 0.7: 空格子不再画 1~9 编号（没用还抢眼）
-                continue;
-            }
-            else
             {
                 var labelRect = new Rectangle(cell.X + S(5), cell.Bottom - _labelH, cell.Width - S(10), _labelH - S(1));
                 string label = TitleOf(h);
@@ -2430,6 +2539,7 @@ public sealed class SidebarForm : Form
         int lineH = S(21);
         int hw = _hintRect.Width;
         DrawHint(g, "左键  切换为单窗显示", ref y, lineH, hw, SubText);
+        DrawHint(g, "排序  按类型倒序分组显示", ref y, lineH, hw, SubText);
         DrawHint(g, "右键  加入 / 移出并排（依次 2、3、4… 个）", ref y, lineH, hw, SubText);
         DrawHint(g, "拖动分隔条  调整窗口大小", ref y, lineH, hw, SubText);
         DrawHint(g, "拖动侧栏左边缘  调整侧栏宽度", ref y, lineH, hw, SubText);
@@ -2536,6 +2646,12 @@ public sealed class SidebarForm : Form
             }
             foreach (var c in _chips)
                 sb.AppendLine($"chip={c.Kind}:{c.Index}:{c.Rect.X + c.Rect.Width / 2},{c.Rect.Y + c.Rect.Height / 2}:{c.Text}");
+            // 0.9: 分组条（类型名|该类型总数|x,y,w,h）
+            for (int k = 0; k < _groupBars.Count; k++)
+            {
+                var gb = _groupBars[k];
+                sb.AppendLine($"group{k}={gb.Type}|{gb.Total}|{gb.Rect.X},{gb.Rect.Y},{gb.Rect.Width},{gb.Rect.Height}");
+            }
             for (int i = 0; i < _gutters.Count; i++)
             {
                 var gf = i < _gutterForms.Count ? _gutterForms[i] : null;
