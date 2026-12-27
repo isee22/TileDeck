@@ -439,16 +439,39 @@ internal static class Styles
         }
         else
         {
-            list.Add(("网格", () => Grid(n)));
+            // 1.1: 网格按屏幕比例自适应行列（15 窗 → 5×3 近方形格，不再固定 3 列把 15 窗压成 5 行细条）
+            var gd = GridDim(n);
+            list.Add(($"网格 {gd.Cols}×{gd.Rows}", () => Grid(n)));
             list.Add(("单行", () => Row(Eq(n), Leaves(n))));
             list.Add(("单列", () => Col(Eq(n), Leaves(n))));
         }
         return list;
     }
 
+    // 1.1: 网格行列自适应 —— 工作区约 2320×1410（16:9），目标让每格接近 GridTargetCellAspect 的横向矩形（又不至于太扁）。
+    private const double GridAspect = 2320.0 / 1410.0;
+    private const double GridTargetCellAspect = 1.2;
+
+    /// <summary>1.1: 给 n 个窗口挑一套「列×行」（rows 行，rows 行均分）：格子宽高比 = 屏幕宽高比 × 行/列，越接近目标越好；空位越少越好。
+    /// 例：n=4 → 2×2；n=15 → 5×3（不是 3×5）；n=9 → 3×3；n=16 → 4×4。</summary>
+    internal static (int Cols, int Rows) GridDim(int n)
+    {
+        int bestR = 1, bestC = Math.Max(1, n);
+        double best = double.MaxValue;
+        for (int r = 1; r <= n; r++)
+        {
+            int c = (n + r - 1) / r;
+            double cellAspect = GridAspect * r / c;
+            double waste = (double)(r * c - n) / n;
+            double score = Math.Abs(Math.Log(cellAspect / GridTargetCellAspect)) + 0.3 * waste;
+            if (score < best - 1e-9) { best = score; bestR = r; bestC = c; }
+        }
+        return (bestC, bestR);
+    }
+
     private static SplitNode Grid(int n)
     {
-        int rows = (n + 2) / 3;
+        int rows = GridDim(n).Rows;
         int baseCount = n / rows, extra = n % rows;
         var rowNodes = new List<object>();
         int idx = 0;
@@ -576,12 +599,7 @@ internal sealed class TileFrame : Form
     public IntPtr Thumb = IntPtr.Zero;
     public Rectangle Fit = Rectangle.Empty;  // where the scaled image is drawn (client coords)
     public int VirtW, VirtH;                 // real window outer size (virtual screen)
-    public int PanX, PanY;                   // 0.5: scroll offset when zoomed past the cell (source-space pixels)
-    public string Hud = "";                  // 0.7: 左上角倍率角标（空 = 不画）
-    // 0.7: 放大后支持左键拖动平移（拖 >3px 算拖动、否则当普通点击转发）
-    private bool _press, _moved;
-    private Point _downPt;
-    private int _pan0X, _pan0Y;
+    public string Hud = "";                  // 左上角比例角标（空 = 不画）
     private Font? _font;
     private Font? _fontHud;
 
@@ -614,48 +632,10 @@ internal sealed class TileFrame : Form
         base.WndProc(ref m);
     }
 
-    private bool CanPan => Fit.Width > Width || Fit.Height > Height;
-
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
-        if (e.Button == MouseButtons.Left && e.Clicks >= 2 && (CanPan || PanX != 0 || PanY != 0))
-        {
-            // 0.7: 放大/原像素查看时双击 = 在「适应」和「100%」之间切换
-            _deck.ToggleFrameZoom(this);
-            return;
-        }
-        if (e.Button == MouseButtons.Left && CanPan)
-        {
-            // 放大/溢出状态：左键先按「拖动平移」处理，松手时没拖动才算点击
-            _press = true; _moved = false; _downPt = e.Location; _pan0X = PanX; _pan0Y = PanY;
-            Capture = true;
-            return;
-        }
         _deck.FrameMouseDown(this, e);
-    }
-
-    protected override void OnMouseMove(MouseEventArgs e)
-    {
-        base.OnMouseMove(e);
-        if (!_press) return;
-        int dx = e.X - _downPt.X, dy = e.Y - _downPt.Y;
-        if (!_moved && (Math.Abs(dx) > 3 || Math.Abs(dy) > 3)) { _moved = true; Cursor = Cursors.SizeAll; }
-        if (_moved) _deck.FramePanTo(this, _pan0X - dx, _pan0Y - dy);
-    }
-
-    protected override void OnMouseUp(MouseEventArgs e)
-    {
-        base.OnMouseUp(e);
-        if (_press && e.Button == MouseButtons.Left)
-        {
-            _press = false;
-            Capture = false;
-            Cursor = Cursors.Default;
-            bool wasDrag = _moved;
-            _moved = false;
-            if (!wasDrag) _deck.FrameMouseDown(this, e);   // 没拖动 → 当普通左键点击转发给窗口
-        }
     }
 
     protected override void OnMouseWheel(MouseEventArgs e)
@@ -1396,20 +1376,24 @@ public sealed class SidebarForm : Form
         public Rectangle Rect;   // expected outer window rect on screen
         public bool Scaled;
         public int VirtW, VirtH;
+        // 1.1: 自由格（程序本身不大 → 不被强制铺满，按自己大小放在格子里，可格内拖动/拉边改大小）
+        public bool Free;
+        public Rectangle Cell;   // 该格边界（自由格夹取范围）
     }
     private readonly List<TileExpect> _expect = new();
     private readonly List<TileFrame> _frames = new();
     private readonly Dictionary<IntPtr, Size> _minSize = new();
 
-    // 0.7: 显示放大重做 —— 档位是「相对窗口真实像素」的绝对倍率：适应 = 整窗等比塞进格子；100% = 1:1 原始像素（虚拟屏最清晰）；
-    //     125/150/200% = 像素放大。Ctrl+滚轮在格子上可以只调这一格（_zoomByH），chips 一次性应用到全部格子。
-    // 0.8: 删掉 300%（放大过头纯糊，没意义）。
-    private static readonly double[] ZoomLevels = { 0, 1.0, 1.25, 1.5, 2.0 };
-    private static readonly string[] ZoomLabels = { "适应", "100%", "125%", "150%", "200%" };
-    private int _zoomIdx = 0;
-    private readonly Dictionary<IntPtr, int> _zoomByH = new();
-    private int EffectiveZoom(IntPtr h) => _zoomByH.TryGetValue(h, out var z) ? z : _zoomIdx;
-    private Rectangle _zoomLabelRect;
+    // 1.1: 小窗口「自由格」—— WantW/H = 用户最后一次在格内调整出的尺寸（初始 = 程序原始尺寸）；
+    //     OffX/OffY = 相对格子左上角的偏移（null = 自动居中）。
+    private const double FreeMaxRatio = 0.8;   // 原始宽高都 ≤ 格子 80% 才算「程序本身不大」
+    private sealed class FreeState { public int WantW, WantH; public int? OffX, OffY; public bool Touched; }   // Touched: 用户亲手拖过/拉过大小 → 永远保持自定义尺寸
+    private readonly Dictionary<IntPtr, FreeState> _free = new();
+    private IntPtr _freeDragH = IntPtr.Zero;
+    private System.Windows.Forms.Timer? _dragClampTimer;
+
+    // 1.1: 显示放大（缩放档位 / 100% 原始像素 / 拖动平移 / Ctrl+滚轮 / 双击切换）已整体移除 ——
+    //     只是强制放大显示，没意义。TileFrame 现在只用于「虚拟屏适配」（窗口最小尺寸大于格子时的等比缩小）。
 
     // 0.8: 取消 0.5 的「deck 独占显示 / 强制最小化其它程序」—— deck 只是一个单独的停靠 app，不干预用户自己打开/切换/摆放的窗口。
     //     这里记下每个被并排窗口加入前的原位置与最大化状态，移出并排 / 被顶替 / 退出时还原回去。
@@ -1454,6 +1438,18 @@ public sealed class SidebarForm : Form
             _zFixTimer!.Stop();
             try { PushScaledBelowBackdrop(); PlaceBackdrop(); } catch { }
         };
+        // 1.1: 自由格拖动/拉边时每 tick 把窗口夹回格子边界内（Windows 不提供中途拦截 resize/move 的钩子）
+        _dragClampTimer = new System.Windows.Forms.Timer { Interval = 12 };
+        _dragClampTimer.Tick += (_, _) => FreeDragTick();
+    }
+
+    /// <summary>1.1: 自由格拖动中 → 每次 tick 把窗口夹回它所属的格子（超出部分立刻拉回来）。</summary>
+    private void FreeDragTick()
+    {
+        if (_freeDragH == IntPtr.Zero) { _dragClampTimer?.Stop(); return; }
+        var e = _expect.FirstOrDefault(x => x.H == _freeDragH);
+        if (e == null || !e.Free || !Native.IsWindow(_freeDragH)) return;
+        ClampFreeWindow(_freeDragH, e, false);
     }
 
     // ------------------------------------------------------------------ 0.7 悬停大预览
@@ -1614,6 +1610,8 @@ public sealed class SidebarForm : Form
         _thumbs.Clear();
         if (_hoverTimer != null) { _hoverTimer.Stop(); _hoverTimer.Dispose(); _hoverTimer = null; }
         if (_zFixTimer != null) { _zFixTimer.Stop(); _zFixTimer.Dispose(); _zFixTimer = null; }
+        if (_dragClampTimer != null) { _dragClampTimer.Stop(); _dragClampTimer.Dispose(); _dragClampTimer = null; }
+        _freeDragH = IntPtr.Zero;
         if (_preview != null)
         {
             try
@@ -1738,7 +1736,6 @@ public sealed class SidebarForm : Form
 
         _chips.Clear();
         _styleLabelRect = Rectangle.Empty;
-        _zoomLabelRect = Rectangle.Empty;
         int chipsH = BuildChips(0, w, S);
         int chipsTop = statusTop - S(8) - chipsH;
         if (chipsH > 0) BuildChips(chipsTop, w, S);
@@ -1775,12 +1772,12 @@ public sealed class SidebarForm : Form
         _hintRect = Rectangle.Empty;   // 1.0: 去掉长段提示文字，侧栏保持简洁
     }
 
-    /// <summary>按宽度流式排 chips（布局风格 + 重置比例 + 缩放档位），返回排完后的底部 y。yStart 传 0 可用来量高度。</summary>
+    /// <summary>按宽度流式排 chips（布局风格 + 重置比例），返回排完后的底部 y。yStart 传 0 可用来量高度。
+    /// 1.1: 「显示放大」档位 chips 已移除。</summary>
     private int BuildChips(int yStart, int w, Func<int, int> S)
     {
         _chips.Clear();
         _styleLabelRect = Rectangle.Empty;
-        _zoomLabelRect = Rectangle.Empty;
         int n = _tiled.Count;
         int chipH = S(28);
         int cx = _pad, cy = yStart, right = w - _pad;
@@ -1804,16 +1801,7 @@ public sealed class SidebarForm : Form
             AddChip(1, 0, "↺ 重置比例");
             cy += chipH + S(10);
         }
-
-        if (n >= 1)
-        {
-            _zoomLabelRect = new Rectangle(_pad, cy, w - 2 * _pad, S(22));
-            cy = _zoomLabelRect.Bottom + S(4);
-            cx = _pad;
-            for (int i = 0; i < ZoomLevels.Length; i++) AddChip(2, i, ZoomLabels[i]);
-            cy += chipH + S(10);
-        }
-        return cy - yStart;
+        return Math.Max(0, cy - yStart);
     }
 
     /// <summary>1.0: 工作区「虚拟桌面」视图的显隐 / 位置 / z 序维护。没有任何并排窗口时显示，有并排时隐藏。</summary>
@@ -1972,14 +1960,13 @@ public sealed class SidebarForm : Form
         }
         foreach (var dead in _procNames.Keys.Where(k => !set.Contains(k)).ToList()) _procNames.Remove(dead);
         foreach (var dead in _types.Keys.Where(k => !set.Contains(k)).ToList()) _types.Remove(dead);
-        foreach (var dead in _zoomByH.Keys.Where(k => !set.Contains(k)).ToList()) _zoomByH.Remove(dead);
-        foreach (var dead in _origState.Keys.Where(k => !Native.IsWindow(k)).ToList()) _origState.Remove(dead);
+        foreach (var dead in _origState.Keys.Where(k => !Native.IsWindow(k)).ToList()) { _origState.Remove(dead); _free.Remove(dead); }
 
         // 0.8: 被用户自己最小化 / 隐藏的平铺窗口 → 自动移出并排（不抢着还原，用户想最小化就最小化），其余重新排版
         var dropTiled = _tiled.Where(h => !set.Contains(h) || Native.IsIconic(h) || !Native.IsWindowVisible(h)).ToList();
         if (dropTiled.Count > 0)
         {
-            foreach (var h in dropTiled) { _origState.Remove(h); _zoomByH.Remove(h); }
+            foreach (var h in dropTiled) { _origState.Remove(h); _free.Remove(h); }
             _tiled.RemoveAll(h => dropTiled.Contains(h));
             changed = true;
             ApplyLayout(false, IntPtr.Zero, false);
@@ -2024,19 +2011,44 @@ public sealed class SidebarForm : Form
         if (changed) LogState();
     }
 
-    private bool _draggingNow() => _dragGutter >= 0 || _deckDrag;
+    private bool _draggingNow() => _dragGutter >= 0 || _deckDrag || _freeDragH != IntPtr.Zero;
 
-    /// <summary>0.6: 平铺窗口禁止拖动 / 边框改大小（只保留分隔条拖动调整）；Windows 一进移动/缩放循环就发 WM_CANCELMODE 取消。</summary>
+    /// <summary>0.6: 铺满格子的平铺窗口禁止拖动 / 边框改大小（只保留分隔条拖动调整）；Windows 一进移动/缩放循环就发 WM_CANCELMODE 取消。
+    /// 1.1: 「自由格」小窗口不拦截 —— 允许在格子内自由拖动 / 拉边改大小，拖动期间每 tick 夹回格子边界（最大不超过格子）。</summary>
     private void OnMoveSizeEvent(IntPtr hook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint thread, uint time)
     {
         if (hwnd == IntPtr.Zero || !_tiled.Contains(hwnd)) return;
+        var ex = _expect.FirstOrDefault(e => e.H == hwnd);
+        bool free = ex != null && ex.Free;
         if (eventType == Native.EVENT_SYSTEM_MOVESIZESTART)
         {
+            if (free)
+            {
+                _freeDragH = hwnd;
+                _dragClampTimer?.Stop();
+                _dragClampTimer?.Start();
+                LogLine($"freedrag start hwnd=0x{hwnd.ToInt64():X} cell={ex!.Cell.X},{ex.Cell.Y},{ex.Cell.Width},{ex.Cell.Height} title=[{TitleOf(hwnd)}]");
+                return;
+            }
             Native.PostMessageW(hwnd, 0x001F /* WM_CANCELMODE */, IntPtr.Zero, IntPtr.Zero);
             LogLine($"moveblock start hwnd=0x{hwnd.ToInt64():X} title=[{TitleOf(hwnd)}]");
         }
         else if (eventType == Native.EVENT_SYSTEM_MOVESIZEEND)
         {
+            if (_freeDragH == hwnd)
+            {
+                _dragClampTimer?.Stop();
+                _freeDragH = IntPtr.Zero;
+                var e2 = _expect.FirstOrDefault(e => e.H == hwnd);
+                if (e2 != null && e2.Free && Native.IsWindow(hwnd))
+                {
+                    ClampFreeWindow(hwnd, e2, true);
+                    PersistFreeRect(hwnd, e2);
+                    LogLine($"freedrag end hwnd=0x{hwnd.ToInt64():X} rect={e2.Rect.X},{e2.Rect.Y},{e2.Rect.Width},{e2.Rect.Height} cell={e2.Cell.X},{e2.Cell.Y},{e2.Cell.Width},{e2.Cell.Height}");
+                    LogState();
+                }
+                return;
+            }
             LogLine($"moveblock end hwnd=0x{hwnd.ToInt64():X}");
         }
         else return;
@@ -2069,6 +2081,8 @@ public sealed class SidebarForm : Form
     /// <summary>0.8: 把窗口还原回加入并排前的原位置（原来是最大化的重新最大化）。</summary>
     private void RestoreOriginal(IntPtr h)
     {
+        _free.Remove(h);
+        if (_freeDragH == h) { _freeDragH = IntPtr.Zero; _dragClampTimer?.Stop(); }
         if (!_origState.TryGetValue(h, out var o)) return;
         _origState.Remove(h);
         if (!Native.IsWindow(h)) return;
@@ -2332,7 +2346,9 @@ public sealed class SidebarForm : Form
 
     private TileFrame? FrameOf(IntPtr h) => _frames.FirstOrDefault(f => f.Target == h);
 
-    private void UpdateFrame(Rectangle cell, IntPtr h, int vw, int vh, int zoomIdx)
+    /// <summary>1.1: 帧只做「虚拟屏适配」——窗口最小尺寸大于格子时，把真实窗口（虚拟分辨率 vw×vh）等比缩小塞进格子显示。
+    /// 显示放大（缩放档位 / 100% 原始像素 / 平移）已移除。</summary>
+    private void UpdateFrame(Rectangle cell, IntPtr h, int vw, int vh)
     {
         var f = FrameOf(h);
         if (f == null)
@@ -2341,34 +2357,13 @@ public sealed class SidebarForm : Form
             _frames.Add(f);
         }
         bool retarget = f.Target != h;
-        // 0.7: 档位语义改为「相对窗口真实像素的绝对倍率」：适应 = 整窗等比塞进格子；100% = 1:1；125/150/200% = 像素放大（0.8 删掉 300%）
-        double fitSc = Math.Min((double)cell.Width / vw, (double)cell.Height / vh);
-        double sc = zoomIdx <= 0 ? fitSc : ZoomLevels[zoomIdx];
+        double sc = Math.Min((double)cell.Width / vw, (double)cell.Height / vh);
         int dw = Math.Max(1, (int)Math.Round(vw * sc));
         int dh = Math.Max(1, (int)Math.Round(vh * sc));
-        bool ovX = dw > cell.Width, ovY = dh > cell.Height;
-        Rectangle fit;
-        if (!ovX && !ovY)
-        {
-            // 整幅画面都能放进格子（含「适应」）→ 居中，不溢出
-            f.PanX = 0;
-            f.PanY = 0;
-            fit = new Rectangle((cell.Width - dw) / 2, (cell.Height - dh) / 2, dw, dh);
-        }
-        else
-        {
-            // 溢出格子（100% 的虚拟屏 / 放大档）→ 从左上角开始看，超出部分靠 拖动 / 滚轮 平移，夹在 0..溢出量
-            int maxX = Math.Max(0, dw - cell.Width);
-            int maxY = Math.Max(0, dh - cell.Height);
-            if (retarget) { f.PanX = 0; f.PanY = 0; }
-            f.PanX = Math.Clamp(f.PanX, 0, maxX);
-            f.PanY = Math.Clamp(f.PanY, 0, maxY);
-            fit = new Rectangle(-f.PanX, -f.PanY, dw, dh);
-        }
-        // 角标：放大档显示倍率 + 操作提示；「适应」时若是缩小显示（虚拟屏）也标出实际比例
-        if (zoomIdx > 0) f.Hud = $"{ZoomLabels[zoomIdx]} · 拖动 / 滚轮平移";
-        else if (sc < 0.985) f.Hud = $"适应 · {Math.Round(sc * 100)}%";
-        else f.Hud = "";
+        // 整幅画面都能放进格子 → 居中，不溢出
+        var fit = new Rectangle((cell.Width - dw) / 2, (cell.Height - dh) / 2, dw, dh);
+        // 角标：等比缩小显示（虚拟屏）时标出实际比例
+        f.Hud = sc < 0.985 ? $"适配 {Math.Round(sc * 100)}%" : "";
 
         if (retarget && f.Thumb != IntPtr.Zero)
         {
@@ -2450,6 +2445,8 @@ public sealed class SidebarForm : Form
     {
         ReleaseFrame(h);
         _expect.RemoveAll(e => e.H == h);
+        _free.Remove(h);
+        if (_freeDragH == h) { _freeDragH = IntPtr.Zero; _dragClampTimer?.Stop(); }
     }
 
     // ---- frame input forwarding (mapped coordinates)
@@ -2485,62 +2482,11 @@ public sealed class SidebarForm : Form
         LogLine($"frameclick target=[{TitleOf(h)}] btn={e.Button} clicks={e.Clicks} local={e.Location.X},{e.Location.Y} client={cx},{cy}");
     }
 
-    /// <summary>0.7: 双击帧 → 该格在「适应」和「100% 原始像素」之间切换。</summary>
-    internal void ToggleFrameZoom(TileFrame f)
-    {
-        IntPtr h = f.Target;
-        if (h == IntPtr.Zero) return;
-        int cur = EffectiveZoom(h);
-        int next = cur == 0 ? 1 : 0;
-        if (next == cur) return;
-        _zoomByH[h] = next;
-        f.PanX = 0; f.PanY = 0;
-        LogLine($"cellzoom target=[{TitleOf(h)}] idx={next} ({ZoomLabels[next]}) dblclick");
-        ApplyLayout(false, IntPtr.Zero);
-    }
-
-    /// <summary>0.7: 帧内左键拖动平移（拖 PanX/PanY，夹在溢出范围内）。</summary>
-    internal void FramePanTo(TileFrame f, int panX, int panY)
-    {
-        IntPtr h = f.Target;
-        if (h == IntPtr.Zero) return;
-        int maxX = Math.Max(0, f.Fit.Width - f.Bounds.Width);
-        int maxY = Math.Max(0, f.Fit.Height - f.Bounds.Height);
-        int nx = Math.Clamp(panX, 0, maxX), ny = Math.Clamp(panY, 0, maxY);
-        if (nx == f.PanX && ny == f.PanY) return;
-        f.PanX = nx; f.PanY = ny;
-        UpdateFrame(f.Bounds, h, f.VirtW, f.VirtH, EffectiveZoom(h));
-        LogLine($"framepan drag target=[{TitleOf(h)}] pan={f.PanX},{f.PanY} fit={f.Fit.X},{f.Fit.Y},{f.Fit.Width},{f.Fit.Height}");
-    }
-
     internal void FrameMouseWheel(TileFrame f, MouseEventArgs e)
     {
         IntPtr h = f.Target;
         if (h == IntPtr.Zero) return;
-        // 0.7: Ctrl+滚轮 = 只调这一格的放大档位（适应↔100%↔125%↔150%↔200%，0.8 删掉 300%）
-        if ((Control.ModifierKeys & Keys.Control) != 0)
-        {
-            int cur = EffectiveZoom(h);
-            int next = Math.Clamp(cur + (e.Delta > 0 ? 1 : -1), 0, ZoomLabels.Length - 1);
-            if (next == cur) return;
-            _zoomByH[h] = next;
-            f.PanX = 0; f.PanY = 0;
-            LogLine($"cellzoom target=[{TitleOf(h)}] idx={next} ({ZoomLabels[next]})");
-            ApplyLayout(false, IntPtr.Zero);
-            return;
-        }
-        // 画面溢出格子（100% 的虚拟屏 / 放大档）：滚轮上下平移，Shift+滚轮 左右平移；没溢出就原样转发给窗口
-        if (f.Fit.Width > f.Bounds.Width || f.Fit.Height > f.Bounds.Height)
-        {
-            int step = Math.Max(24, f.Bounds.Height / 8);
-            bool shift = (Control.ModifierKeys & Keys.Shift) != 0;
-            int dir = e.Delta > 0 ? -1 : 1;
-            if (shift) f.PanX += dir * step; else f.PanY += dir * step;
-            UpdateFrame(f.Bounds, h, f.VirtW, f.VirtH, EffectiveZoom(h));
-            LogLine($"framepan target=[{TitleOf(h)}] pan={f.PanX},{f.PanY} fit={f.Fit.X},{f.Fit.Y},{f.Fit.Width},{f.Fit.Height}");
-            LogState();
-            return;
-        }
+        // 1.1: 只转发滚轮给窗口（放大/平移已移除）
         var sp = f.PointToScreen(e.Location);
         long w = ((long)(short)e.Delta << 16);
         long l = ((long)(sp.Y & 0xFFFF) << 16) | (long)(sp.X & 0xFFFF);
@@ -2714,27 +2660,49 @@ public sealed class SidebarForm : Form
         SelectStyle(si);
     }
 
-    /// <summary>0.7: 显示放大档位（适应 / 100% / 125% / 150% / 200%，0.8 删掉 300%）—— chips 一次性套用到所有平铺格子并清掉单格覆盖。
-    /// 100% = 窗口真实像素 1:1（虚拟屏格子最清晰）；放大档/100% 下原生格也会套缩略帧，适应档撤帧。</summary>
-    private void SetZoom(int index)
+    /// <summary>1.1: 自由格（小窗口）拖动/拉边中 → 把窗口夹回格子边界内：宽高最多 = 格子大小，位置不越界。夹完同步 _expect.Rect（看门狗不会误判）。</summary>
+    private void ClampFreeWindow(IntPtr h, TileExpect e, bool final)
     {
-        index = Math.Clamp(index, 0, ZoomLevels.Length - 1);
-        if (index == _zoomIdx && _zoomByH.Count == 0) return;
-        _zoomIdx = index;
-        _zoomByH.Clear();
-        foreach (var f in _frames) { f.PanX = 0; f.PanY = 0; }
-        LogLine($"zoom idx={_zoomIdx} ({ZoomLabels[_zoomIdx]})");
-        ApplyLayout(false, IntPtr.Zero);
+        if (!Native.GetWindowRect(h, out var r)) return;
+        var cell = e.Cell;
+        int w = r.Right - r.Left, ht = r.Bottom - r.Top;
+        int nw = Math.Min(w, cell.Width), nh = Math.Min(ht, cell.Height);
+        int nx = Math.Clamp(r.Left, cell.Left, cell.Right - nw);
+        int ny = Math.Clamp(r.Top, cell.Top, cell.Bottom - nh);
+        if (nw != w || nh != ht || nx != r.Left || ny != r.Top)
+        {
+            Native.SetWindowPos(h, IntPtr.Zero, nx, ny, nw, nh, Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
+            LogLine($"freedrag clamp hwnd=0x{h.ToInt64():X} from={r.Left},{r.Top},{w}x{ht} to={nx},{ny},{nw}x{nh} cell={cell.X},{cell.Y},{cell.Width}x{cell.Height}");
+        }
+        if (Native.GetWindowRect(h, out var rr))
+            e.Rect = Rectangle.FromLTRB(rr.Left, rr.Top, rr.Right, rr.Bottom);
+    }
+
+    /// <summary>1.1: 自由格拖动结束 → 记住用户这次调出来的尺寸与在格子里的偏移（下次排版 / 切换布局 / 重排都保持）。</summary>
+    private void PersistFreeRect(IntPtr h, TileExpect e)
+    {
+        if (!_free.TryGetValue(h, out var fs)) { fs = new FreeState { WantW = e.Rect.Width, WantH = e.Rect.Height }; _free[h] = fs; }
+        fs.Touched = true;
+        var cell = e.Cell;
+        int w = Math.Clamp(e.Rect.Width, 1, cell.Width);
+        int ht = Math.Clamp(e.Rect.Height, 1, cell.Height);
+        int x = Math.Clamp(e.Rect.X, cell.Left, cell.Right - w);
+        int y = Math.Clamp(e.Rect.Y, cell.Top, cell.Bottom - ht);
+        fs.WantW = w; fs.WantH = ht;
+        fs.OffX = x - cell.X; fs.OffY = y - cell.Y;
+        e.Rect = new Rectangle(x, y, w, ht);
     }
 
     private void ApplyLayout(bool activate, IntPtr focusHwnd, bool log = true)
     {
         _tiled.RemoveAll(h => !Native.IsWindow(h));
+        foreach (var k in _free.Keys.Where(k => !_tiled.Contains(k)).ToList()) _free.Remove(k);
         int n = _tiled.Count;
         if (n == 0)
         {
             ReleaseAllFrames();
             _expect.Clear();
+            _free.Clear();
             _tree = null;
             _treeCount = 0;
             _gutters = new List<GutterInfo>();
@@ -2774,9 +2742,46 @@ public sealed class SidebarForm : Form
         {
             IntPtr h = _tiled[i];
             var cell = rects[i];
-            int zi = EffectiveZoom(h);
             if (Native.IsIconic(h)) Native.ShowWindow(h, Native.SW_RESTORE);
             if (Native.IsZoomed(h)) Native.ShowWindow(h, Native.SW_RESTORE);
+
+            // 1.1: 程序本身不大（原始宽高 ≤ 格子的 80%）→ 不强制铺满：保持自己的大小、居中放进格子，
+            //      允许在格子里拖动位置 / 拉边改大小（拖动期间夹在格子边界内）。
+            //      1.1 修订：没被用户手动调过（Touched=false）的自由格每次排版按当前格子重新判断 —— 换到更小的格子
+            //      （如 15 窗 5×3 每格 464×470）就按普通平铺铺满，避免同一网格里有的铺满、有的悬浮；被用户拖过 /
+            //      拉过大小的永远保持其自定义尺寸（夹在格子内）。
+            {
+                _free.TryGetValue(h, out var fs);
+                bool small = _origState.TryGetValue(h, out var os) && os.Rect.Width > 0 && os.Rect.Height > 0 &&
+                             os.Rect.Width <= cell.Width * FreeMaxRatio && os.Rect.Height <= cell.Height * FreeMaxRatio;
+                if (fs != null && !fs.Touched && !small) fs = null;
+                if (fs == null && small)
+                {
+                    fs = new FreeState { WantW = os.Rect.Width, WantH = os.Rect.Height };
+                    _free[h] = fs;
+                    LogLine($"free add hwnd=0x{h.ToInt64():X} natural={os.Rect.Width}x{os.Rect.Height} cell={cell.X},{cell.Y},{cell.Width}x{cell.Height} title=[{TitleOf(h)}]");
+                }
+                if (fs != null)
+                {
+                    int fw = Math.Clamp(fs.WantW, 1, cell.Width);
+                    int fh = Math.Clamp(fs.WantH, 1, cell.Height);
+                    int ox = Math.Clamp(fs.OffX ?? (cell.Width - fw) / 2, 0, Math.Max(0, cell.Width - fw));
+                    int oy = Math.Clamp(fs.OffY ?? (cell.Height - fh) / 2, 0, Math.Max(0, cell.Height - fh));
+                    var place = new Rectangle(cell.X + ox, cell.Y + oy, fw, fh);
+                    bool okF = Native.SetWindowPos(h, Native.HWND_TOP, place.X, place.Y, fw, fh, Native.SWP_SHOWWINDOW | Native.SWP_NOACTIVATE);
+                    if (!okF) { anyFail = true; failTitle = TitleOf(h); continue; }
+                    Native.GetWindowRect(h, out var arF);
+                    int awF = arF.Right - arF.Left, ahF = arF.Bottom - arF.Top;
+                    if (awF <= cell.Width + 1 && ahF <= cell.Height + 1)
+                    {
+                        // 窗口接受了这个大小（可能按自己的最小尺寸微调）→ 自由格
+                        ReleaseFrame(h);
+                        _expect.Add(new TileExpect { H = h, Rect = Rectangle.FromLTRB(arF.Left, arF.Top, arF.Right, arF.Bottom), Scaled = false, Free = true, Cell = cell });
+                        continue;
+                    }
+                    // 应用最小尺寸比格子还大 → 落到下面的虚拟屏逻辑（格子当虚拟屏、等比缩小显示）
+                }
+            }
 
             bool ok = Native.SetWindowPos(h, Native.HWND_TOP, cell.X, cell.Y, cell.Width, cell.Height,
                 Native.SWP_SHOWWINDOW | Native.SWP_NOACTIVATE);
@@ -2789,14 +2794,9 @@ public sealed class SidebarForm : Form
 
             if (!overflow)
             {
-                if (zi > 0)
-                {
-                    // 原生贴合格的窗口在 100%/放大档也套一层缩略帧：dest = 格子 × 倍率（100% 原样、放大档像素放大），窗口本身不动
-                    UpdateFrame(cell, h, cell.Width, cell.Height, zi);
-                    framed.Add(h);
-                }
-                else ReleaseFrame(h);
-                _expect.Add(new TileExpect { H = h, Rect = cell, Scaled = false });
+                // 1.1: 显示放大已移除 —— 原生贴合格的窗口不再套帧
+                ReleaseFrame(h);
+                _expect.Add(new TileExpect { H = h, Rect = cell, Scaled = false, Cell = cell });
             }
             else
             {
@@ -2821,9 +2821,9 @@ public sealed class SidebarForm : Form
                 ok = Native.SetWindowPos(h, Native.HWND_BOTTOM, vx, vy, vw, vh,
                     Native.SWP_SHOWWINDOW | Native.SWP_NOACTIVATE);
                 if (!ok) { anyFail = true; failTitle = TitleOf(h); continue; }
-                UpdateFrame(cell, h, vw, vh, zi);
+                UpdateFrame(cell, h, vw, vh);
                 framed.Add(h);
-                _expect.Add(new TileExpect { H = h, Rect = new Rectangle(vx, vy, vw, vh), Scaled = true, VirtW = vw, VirtH = vh });
+                _expect.Add(new TileExpect { H = h, Rect = new Rectangle(vx, vy, vw, vh), Scaled = true, VirtW = vw, VirtH = vh, Cell = cell });
             }
         }
 
@@ -2907,7 +2907,6 @@ public sealed class SidebarForm : Form
             {
                 if (!c.Rect.Contains(e.Location)) continue;
                 if (c.Kind == 1) ResetProportions();
-                else if (c.Kind == 2) SetZoom(c.Index);
                 else SelectStyle(c.Index);
                 return;
             }
@@ -3070,19 +3069,16 @@ public sealed class SidebarForm : Form
             }
         }
 
-        // layout style chips + 显示放大 chips (0.5 虚拟屏缩放 → 0.6 全排版常驻)
+        // layout style chips（1.1: 显示放大 chips 已移除）
         if (_chips.Count > 0)
         {
             int active = _styleByN.TryGetValue(_tiled.Count, out var ai) ? ai : 0;
             if (!_styleLabelRect.IsEmpty)
                 TextRenderer.DrawText(g, $"并排布局 · {_tiled.Count} 个窗口", _fontSmall, _styleLabelRect, SubText,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-            if (!_zoomLabelRect.IsEmpty)
-                TextRenderer.DrawText(g, "显示放大（100% = 原始像素）", _fontSmall, _zoomLabelRect, SubText,
-                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
             foreach (var c in _chips)
             {
-                bool on = (c.Kind == 0 && c.Index == active) || (c.Kind == 2 && c.Index == _zoomIdx);
+                bool on = c.Kind == 0 && c.Index == active;
                 using (var path = RoundRect(c.Rect, 6 * _s))
                 {
                     using (var fill = new SolidBrush(on ? Th.ChipOnBg : GC(Th.ChipBg, 150)))
@@ -3194,7 +3190,6 @@ public sealed class SidebarForm : Form
             sb.AppendLine($"sbw={_appBarWidth}");
             sb.AppendLine($"glass={(_glassOn ? 1 : 0)}");
             sb.AppendLine($"theme={(Th.IsLight ? "light" : "dark")}");
-            sb.AppendLine($"zoom={_zoomIdx}");
             sb.AppendLine($"scale={_deckScale.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}");
             sb.AppendLine($"themeBtn={Center(_themeBtn)}");
             if (_preview != null && _preview.Visible && _preview.Target != IntPtr.Zero)
@@ -3254,11 +3249,11 @@ public sealed class SidebarForm : Form
                 sb.AppendLine($"scaled{sx}={TitleOf(f.Target)}|{f.VirtW},{f.VirtH}|{f.Fit.X},{f.Fit.Y},{f.Fit.Width},{f.Fit.Height}|0x{fh.ToInt64():X}|{fr.X},{fr.Y},{fr.Width},{fr.Height}");
                 sx++;
             }
-            // expected outer rects of every tiled window (native = cell; scaled = virtual size)
+            // expected outer rects of every tiled window (native = cell; scaled = virtual size; free = 小窗口自己大小居中在格内)
             for (int i = 0; i < _expect.Count; i++)
             {
                 var e = _expect[i];
-                sb.AppendLine($"expect{i}={TitleOf(e.H)}|{e.Rect.X},{e.Rect.Y},{e.Rect.Width},{e.Rect.Height}|{(e.Scaled ? 1 : 0)}");
+                sb.AppendLine($"expect{i}={TitleOf(e.H)}|{e.Rect.X},{e.Rect.Y},{e.Rect.Width},{e.Rect.Height}|{(e.Scaled ? 1 : 0)}|{(e.Free ? 1 : 0)}|{e.Cell.X},{e.Cell.Y},{e.Cell.Width},{e.Cell.Height}");
             }
             File.WriteAllText(_logPath, sb.ToString());
         }
