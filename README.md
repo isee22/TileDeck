@@ -1,11 +1,11 @@
-# TileDeck 1.8.0（Windows 窗口坞：右侧单列缩略图 + 左侧主工作区平铺 + 格内拖动/拉边 + 1-N 单按钮四方向主窗布局 + 虚拟屏默认铺满/托盘切换显示方式 + 接管任务栏开关 + 托盘菜单 + 真实桌面网格分类）
+# TileDeck 1.9.0（Windows 窗口坞：右侧单列缩略图 + 左侧主工作区平铺 + 格内拖动/拉边 + 1-N 单按钮四方向主窗布局 + 虚拟屏默认铺满/托盘切换显示方式 + 接管任务栏=deck 独占控制所有程序显示 + 托盘菜单 + 真实桌面网格分类）
 
 右侧一列窗口缩略图：**单列排满**（DWM 实时画面，不显示程序名、不分组条、不分页，窗口多到放不下就整列等比缩小），**默认更窄（200px）**；
 左侧是主工作区：**左键 = 切到单窗（该窗口成为主窗）；右键 = 把该窗口加入并排（依次 2、3、4……，后加入的是小窗）**，再次右键已加入的窗口则移出并排；
 **并排窗口默认一律充满自己的格子**；想让它小一点，**直接拖标题栏 / 拉四边改大小**——拖动过程被实时夹在格子边界内（最大不超过格子），松手记住尺寸与格内偏移，换布局也保持；
 **1.6：快速排版 chips 一直显示、不可用灰掉**，而且只留一个 **`1-N`** 按钮（不再有 `1-1`、`1-2` … `1-14` 一长串）：点它 = **1 号主窗占 70% + 其余所有并排窗做小窗**在另侧 30% 条带里排自适应小网格，主窗方向由 `主窗位置` 一行（`主左` / `主右` / `主上` / `主下`）选；`其他布局` 只剩均分/网格类（`三列`、`2×2`、`四列`、`网格 C×R`、`单行`）。旧的 1 主多小布局（`上下`/`上1下2`/`上1下3`/`上3下1`/`左2右1`/`左3右1`/`三行`/`四行`/`单列`）已并入 `1-N` 四方向。
 **1.7：最小尺寸大于格子的「虚拟屏」窗口默认铺满格子**（DWM 缩略图拉伸填满整个格子、不留黑边；以前是等比缩小上下/左右留边）；托盘右键菜单新增 **`窗口显示方式`** 子菜单：`铺满（默认）` / `宽度适配` / `高度适配` / `等比完整`，随时切换。
-**1.8：托盘右键菜单新增 `接管任务栏` / `不接管任务栏（默认）` 开关**（默认不接管）：接管时隐藏 Windows 任务栏，工作区从 2360×1410 扩到整屏 **2360×1440**（2560×1440 减侧栏 200）、侧栏全高 1440；切回「不接管任务栏」或正常退出即恢复任务栏与 2360×1410。接管后任务栏托盘图标被藏起来，**侧栏空白处右键**也能打开同一套设置菜单。
+**1.9：`接管任务栏` 的语义 = 「deck 独占控制所有程序的显示」**（默认仍不接管；**不隐藏 Windows 任务栏、工作区 2360×1410 / 侧栏 200×1410 都不变**）。开启后，所有不在当前显示集合里的窗口立即隐藏收进 deck（`SW_HIDE`，屏幕 / 任务栏 / Alt+Tab 都看不到，deck 里的 DWM 缩略图仍保留最后画面）：屏幕只显示你在 deck 里选中的窗口——**左键槽位 = 单窗显示，右键 = 加入并排，再右键移出并排 = 收回 deck**；接管中新开的程序会被自动收进 deck；被外部重新显示出来的窗口会被看门狗再藏回去；切回「不接管任务栏」或退出 TileDeck 时，把收起的窗口全部恢复显示（恢复正常/最大化/最小化状态与原位置）。
 **1.3 起：TileDeck 直接把真实 Windows 桌面图标按「类型倒序」重排成一个个独立的九宫格块**（真实桌面、不是自绘假桌面、不加任何背景/遮罩）；退出 TileDeck 时把图标还原成启动前的位置与排列。
 **右下角系统托盘图标**：右键有简单设置菜单（浅色/深色主题、接管任务栏 / 不接管任务栏（默认）、窗口显示方式（铺满/宽度适配/高度适配/等比完整）、重置窗口比例、清空并排、退出）。整个界面默认**白色 / 浅色主题**，侧栏右上角也能一键切换深色。
 
@@ -24,21 +24,26 @@
 | ![1.6 1-N 主右](preview-1.6-1n-right.png) | |
 | 1.7 虚拟屏默认「铺满」：最小 1200×800 的窗口放进 708×705 格子 → DWM 画面拉伸填满整格、不留黑边 | 1.7 托盘菜单切「等比完整」：同一窗口整幅画面等比缩进格子（708×472，上下留边） |
 | ![1.7 默认铺满](preview-1.7-fill.png) | ![1.7 等比完整](preview-1.7-contain.png) |
-| 1.8 托盘右键菜单新增 `接管任务栏` / `不接管任务栏（默认）`（当前勾选不接管） | |
-| ![1.8 托盘菜单](preview-1.8-menu.png) | |
+| 1.9 托盘右键菜单：`接管任务栏` / `不接管任务栏（默认）`（接管 = deck 独占控制所有程序的显示，不隐藏 Windows 任务栏） | |
+| ![1.9 托盘菜单](preview-1.9-menu.png) | |
 
-## 1.8 新增
+## 1.9 新增
 
-- **托盘右键菜单新增「接管任务栏」开关**（两项单选，默认不接管）：
-  - `接管任务栏`：隐藏 Windows 主任务栏（`FindWindowW("Shell_TrayWnd")` + `ShowWindow(SW_HIDE)`），工作区基准从启动时的系统工作区（`0,0,2560,1410`）换成整块主屏（`0,0,2560,1440`）→ **工作区 2360×1440、侧栏 200×1440 全高**；所有并排窗/虚拟屏帧/毛玻璃背景/桌面图标网格按新工作区立即重排（2 窗 `1-N` 主左变成主窗 1652×1440 + 右列 708×1440）。
-  - `不接管任务栏（默认）`：恢复显示任务栏，工作区回到 2360×1410、侧栏 200×1410（就是 1.0~1.7 的行为）。
-  - 切换立即生效（`SetTaskbarTakeover(bool)`，日志 `taskbar takeover=1|0 hwnd=0x.. visible=0|1`）；菜单勾选当前方式（`traymenu open ... taskbar=0|1`）。
-  - **侧栏空白处右键也能打开同一套设置菜单**（日志 `sidebar menu at x,y`）：接管任务栏后 Windows 任务栏连同它的托盘图标一起隐藏，这里就是切回「不接管任务栏」或「退出 TileDeck」的入口（侧栏里的窗口槽位右键仍是加入/移出并排）。
-  - 正常退出（`✕` / 菜单退出）时如果还在接管状态，会先把任务栏放回来再撤销 AppBar（日志 `taskbar takeover=0 ... visible=1`），工作区恢复 2560×1410。
-  - 看门狗：接管期间每 0.8s 检查任务栏窗口，若被系统/资源管理器重新显示出来就再藏回去（日志 `taskbar rehidden`）。
-  - 接管时系统仍会把 AppBar 底边夹到隐藏任务栏之上（1410）→ `PlaceAppBar` 在接管状态直接按整屏高度 1440 设置侧栏 Bounds 与 `_workspace`。
-  - `state.txt` 新增 `taskbar=0|1`；调试环境变量 `TILEDECK_TAKE_TASKBAR=1` 启动即接管（非 `1` 一律不接管）。
-- 测试：新增 `test-v18.ps1`（14 项：默认 `taskbar=0`、菜单日志含 `接管任务栏,不接管任务栏（默认）`、工作区 2360×1410、侧栏 200×1410、任务栏可见、侧栏空白右键打开设置菜单；`TILEDECK_TAKE_TASKBAR=1` → `taskbar=1`、`taskbar takeover=1 ... visible=0`、任务栏隐藏、工作区 2360×1440、侧栏 200×1440、2 窗几何 1652/708 ×1440 且真实窗口一致、退出后任务栏可见 + 工作区 2560×1410 + 日志 `taskbar takeover=0`；非 1 值仍不接管）；并实测真实鼠标点菜单「接管任务栏」/「不接管任务栏」运行时切换（2360×1410 ↔ 2360×1440、任务栏隐藏 ↔ 显示）。其余 6 套不改，合计 **272 项全绿**；托盘菜单标题改为 `TileDeck 1.8.0`。
+- **修正「接管任务栏」语义 = deck 独占控制所有程序的显示**（不再隐藏 Windows 任务栏 / 不再改工作区；默认仍是不接管）：
+  - **开启接管**：立刻把 deck 候选列表里所有不在当前显示集合（`_tiled`，即你点选/并排的窗口）的可见窗口 `ShowWindow(SW_HIDE)` 收进 deck（日志 `takeover stow hwnd=0x.. title=[..]`，随后 `taskbar takeover=1 mode=deck-only stowed=N tiled=M`）。被收起的窗口屏幕上看不到、任务栏和 Alt+Tab 里也没有按钮，但 deck 里的 DWM 缩略图仍显示最后画面（实测 `SW_HIDE` 后缩略图不变）。
+  - **只能从 deck 控制显示**：左键槽位 = 只显示这个窗口（单窗铺满工作区，之前的单窗/并排窗口还原原位置后立即再收进 deck）；右键槽位 = 加入并排（A/B 等选中的窗口显示，其余仍收起）；再次右键 = 移出并排，还原原位置后收进 deck；托盘「清空并排（还原窗口）」= 全部还原后也收进 deck。
+  - **新开程序自动收进 deck**：看门狗（0.8s）扫到新的可见窗口 → 进入 deck 槽位并自动隐藏收进 deck；任何已收起但不是当前显示的窗口被外部重新显示出来 → 下一轮看门狗再藏回去（日志 `takeover restow hwnd=0x.. title=[..]`）。
+  - **切回「不接管任务栏（默认）」/ 退出 TileDeck**：把所有收进 deck 的窗口恢复显示（普通窗口 `SW_SHOWNA` 不抢焦点；原来最大化/最小化的恢复对应状态），日志 `takeover unstow hwnd=..` + `takeover restored count=N` / `taskbar takeover=0 mode=free restored=N`；并排窗口仍照旧 `RestoreOriginal` 还原原位置。Windows 任务栏全程未动、工作区与侧栏尺寸全程不变（2360×1410 / 200×1410，退出 2560×1410）。
+  - 菜单仍是托盘右键 / 侧栏空白右键同一套的 `接管任务栏` / `不接管任务栏（默认）` 两项单选（勾选当前项）；`state.txt` 的 `taskbar=0|1` 保留（1=接管/deck 独占，0=不接管默认）并新增 `stowed=N`（被收进 deck 的窗口数）；调试环境变量 `TILEDECK_TAKE_TASKBAR=1` 启动即接管（非 `1` 一律不接管）。日志新增 `takeover stow / stow fail / restow / unstow / restored count`、`taskbar takeover=1 mode=deck-only ...`、`taskbar takeover=0 mode=free ...`。
+  - 限制：只控制候选顶层窗口（有标题、非工具窗、非 cloaked、非托盘图标；受 `TILEDECK_FILTER` 影响）；管理员权限窗口 UIPI 拒绝 `SW_HIDE` → 收不进去（日志 `takeover stow fail`，需以管理员身份运行 TileDeck）；新开窗口最多约 0.8s 后才会被收进；接管状态不持久化（每次启动默认不接管）。
+- 托盘菜单标题改为 `TileDeck 1.9.0`。
+- 测试：重写 `test-v18.ps1` 为 1.9 新语义 22 项（默认 taskbar=0/stowed=0 + 4 窗全可见 + 菜单项日志 + 侧栏空白右键菜单；菜单切「接管任务栏」→ 4 窗全隐藏、任务栏仍可见、工作区/侧栏仍 2360×1410 / 200×1410；左键 A 只显示 A、右键 B 并排 2 窗、再右键 B 收进 deck、左键 C 顶替 A 使 A 收进 deck、新开 E 自动收进 deck、外部显示 C 被 restow 藏回、退出 5 窗全部恢复且 E 回原位；`TILEDECK_TAKE_TASKBAR=1` 启动即全隐藏 + 右键并排 + 菜单「清空并排」全部收进 deck + 菜单切「不接管」全部恢复；非 1 值仍不接管）。其余 6 套不改，合计 **280 项全绿**（117 + 19 + 40 + 20 + 39 + 23 + 22；桌面校验 98 图标 bad=0）。
+
+## 1.8 要点（1.9 已修正：接管任务栏改为 deck 独占显示，不再隐藏任务栏）
+
+> 1.8 当时把「接管任务栏」实现成隐藏 Windows 任务栏 + 整屏工作区 2360×1440；1.9 已按反馈改成「所有程序只能在 deck 里控制显示」并撤掉隐藏任务栏与工作区改动。下面保留 1.8 当时记录：
+
+- 托盘右键菜单新增 `接管任务栏` / `不接管任务栏（默认）`（两项单选，默认不接管）；侧栏空白处右键也能打开同一套设置菜单（`sidebar menu at x,y`，1.9 保留）。1.8 当时的「接管」实现是隐藏主任务栏 `Shell_TrayWnd` + 工作区扩到 2360×1440、侧栏全高 1440，并在退出/切回时恢复任务栏；该实现已在 1.9 撤掉（任务栏始终可见、工作区/侧栏尺寸不变），详见上面「1.9 新增」。
 
 ## 1.7 新增
 
@@ -194,18 +199,18 @@
 ## 运行
 
 - 双击 `dist\TileDeck.exe`（单文件，需本机有 .NET 8 Desktop Runtime；这台机器已装 SDK，直接能跑）。
-- 关闭：点侧栏右上角 `✕`，或右下角托盘图标右键 →「退出 TileDeck」；退出后 Windows 工作区自动恢复，还在并排里的窗口还原回原位，真实桌面图标也还原到启动前位置。
+- 关闭：点侧栏右上角 `✕`，或右下角托盘图标右键 →「退出 TileDeck」；退出后 Windows 工作区自动恢复，还在并排里的窗口还原回原位，接管任务栏时收进 deck 的窗口也全部恢复显示，真实桌面图标也还原到启动前位置。
 - 启动后侧栏以 AppBar 方式停靠在主屏右侧（默认 200px ≈ 7.8% 宽，拖动左边缘可改 150–900px），最大化的窗口只铺到左侧工作区，不会被侧栏遮住。
 - 托盘图标在右下角通知区域（可能收在「^」折叠里）：左键 = 把侧栏唤到前台；右键 = 设置菜单 + 退出。
 - 请用 `✕` / 托盘「退出」正常退出：强杀进程可能残留 AppBar 占位；万一遇到，重启一次资源管理器（explorer.exe）即可恢复工作区。
-- 1.8：如果正在「接管任务栏」（Windows 任务栏被隐藏）时强杀进程，任务栏不会自动回来 —— 重启一次资源管理器（explorer.exe）或注销重登即可恢复；正常退出（`✕` / 托盘或侧栏右键菜单「退出 TileDeck」）会自动把任务栏放回来。
+- 1.9：接管任务栏只控制窗口显示（不隐藏 Windows 任务栏）。接管中请正常退出（`✕` / 托盘或侧栏右键菜单「退出 TileDeck」），否则被收进 deck（`SW_HIDE`）的窗口不会自动恢复显示。
 
 ## 操作
 
 | 操作 | 效果 |
 |---|---|
-| 左键点格子里的窗口 | 切到单窗模式：该窗口（若被最小化则先还原）铺满左侧工作区并置前，成为主窗；之前并排里的其它窗口还原回原位 |
-| 右键点格子里的窗口 | 加入并排（新加入的排在后面当小窗，默认铺满自己的格子）；对已并排的窗口再点一次右键 = 移出并排并还原回原位；全部移出后回到 n=0（只剩右侧 deck，不遮挡桌面） |
+| 左键点格子里的窗口 | 切到单窗模式：该窗口（若被最小化则先还原）铺满左侧工作区并置前，成为主窗；之前并排里的其它窗口还原回原位（接管任务栏时：还原后立即收进 deck 隐藏） |
+| 右键点格子里的窗口 | 加入并排（新加入的排在后面当小窗，默认铺满自己的格子）；对已并排的窗口再点一次右键 = 移出并排并还原回原位（接管任务栏时：还原后收进 deck 隐藏）；全部移出后回到 n=0（只剩右侧 deck，接管时桌面不显示任何程序窗口） |
 | 鼠标停在格子上 | 约 0.14s 后在侧栏左侧弹出 640×400 大预览（实时画面 + 强调色描边，**不显示程序名**）；移开/点击收起 |
 | 点侧栏「并排布局」的 chips | 1.6：chips 一直显示，不可用的灰掉。点可用 chip 立即切换当前布局（高亮）；点灰掉的 chip 不切换，只在底部状态栏提示「「X」需要并排 K 个窗口（当前 N 个）」 |
 | 点 `1-N`（1 主窗 + 其余都是小窗） | 1.6：只有一个 `1-N` 按钮（不再有 1-1、1-2 … 1-14）。点它 = 1 号主窗占 70%，其余所有并排窗（N = 并排数 − 1）在另侧 30% 条带里排自适应小网格；方向由 `主窗位置` 决定（默认 `主左`）；并排 ≥ 2 才可用 |
@@ -217,9 +222,9 @@
 | 拖动侧栏左边缘 | 往左拖加宽、往右拖减宽（150–900px）；单列格子宽度 / 高度 / 缩小比例实时重算，工作区（AppBar）随之伸缩，平铺窗口实时重排 |
 | 侧栏右上角主题按钮（月亮 / 太阳） | 浅色 ↔ 深色主题一键切换（全部界面同步） |
 | 右下角托盘图标 | 左键：把侧栏唤到前台；右键：设置菜单（浅色主题 / 深色主题 / 接管任务栏 / 不接管任务栏（默认） / 窗口显示方式 ▸ 铺满（默认）/ 宽度适配 / 高度适配 / 等比完整 / 重置窗口比例 / 清空并排（还原窗口） / 退出 TileDeck） |
-| 侧栏空白处右键（1.8） | 打开与托盘右键相同的设置菜单（含 接管任务栏 / 不接管任务栏 / 退出）；接管任务栏后 Windows 任务栏托盘被藏起来时用它切回或退出。窗口槽位上的右键仍是加入/移出并排 |
+| 侧栏空白处右键（1.8） | 打开与托盘右键相同的设置菜单（含 接管任务栏 / 不接管任务栏 / 退出）；窗口槽位上的右键仍是加入/移出并排 |
 | 真实桌面图标（1.3） | TileDeck 运行期间真实桌面图标按类型倒序排成一个个九宫格块（无需在 TileDeck 里操作，直接用真实桌面）；你手动拖走某个图标会被保留，之后重排/退出都不会抢回 |
-| `✕` / 托盘「退出 TileDeck」 | 退出并恢复工作区，还在并排里的窗口还原原位，真实桌面图标还原到启动前位置，托盘图标消失 |
+| `✕` / 托盘「退出 TileDeck」 | 退出并恢复工作区，还在并排里的窗口还原原位，接管任务栏时收进 deck 的窗口全部恢复显示，真实桌面图标还原到启动前位置，托盘图标消失 |
 
 > 已移除：显示放大档位 chips（适应 / 100% / 125% / 150% / 200%）、Ctrl+滚轮单格档位、格内拖动/滚轮平移、双击切 100%。
 
@@ -260,26 +265,31 @@
 
 - `NotifyIcon`：自绘图标（32×32，蓝底白块），`Text = "TileDeck — 窗口坞（右键：设置 / 退出）"`；`MouseClick` 左键 → `ActivateSidebar()`（`SetForegroundWindow(Handle)`，日志 `tray activate`）。
 - `ContextMenuStrip`（`Opening` 时 `UpdateTrayMenu`：按 `Th.IsLight` 勾选主题项；按 `_takeTaskbar` 勾选「接管任务栏」/「不接管任务栏（默认）」；`_tiled.Count` 为 0 时禁用「重置窗口比例」「清空并排」；按 `_frameFit` 勾选「窗口显示方式」子菜单里的当前项；日志 `traymenu open tiled=.. light=.. fit=.. taskbar=0|1`）：
-  - `TileDeck 1.8.0`（禁用标题）
+  - `TileDeck 1.9.0`（禁用标题）
   - ──
   - `浅色主题`（勾选当前为浅色）/ `深色主题`（勾选当前为深色）→ `SetTheme(true/false)`（同步托盘勾选、侧栏主题按钮、玻璃、重绘）
   - ──
-  - `接管任务栏` / `不接管任务栏（默认）`（1.8 单选，默认不接管）→ `SetTaskbarTakeover(true/false)`（隐藏/恢复 Windows 任务栏、工作区 2360×1440 ↔ 2360×1410、立刻重排；日志 `taskbar takeover=1|0 hwnd=0x.. visible=0|1`，启动建菜单日志 `tray taskbar items=接管任务栏,不接管任务栏（默认）`）
+  - `接管任务栏` / `不接管任务栏（默认）`（1.8 起两项单选，默认不接管；1.9 语义 = deck 独占控制所有程序的显示）→ `SetTaskbarTakeover(true/false)`（接管 = 非当前显示窗口 `SW_HIDE` 收进 deck、只能通过 deck 槽位显示，新窗口自动收进；不接管 = 收起窗口全部恢复显示；不隐藏 Windows 任务栏、工作区/侧栏尺寸不变；日志 `taskbar takeover=1 mode=deck-only stowed=.. tiled=..` / `taskbar takeover=0 mode=free restored=..`，启动建菜单日志 `tray taskbar items=接管任务栏,不接管任务栏（默认）`）
   - ──
   - `窗口显示方式`（1.7 子菜单）：`铺满（默认）` / `宽度适配` / `高度适配` / `等比完整` → `SetFrameFit(FrameFit)`（虚拟屏帧重算 Fit/落位/HUD，日志 `frame fit set mode=.. name=.. frames=N`；启动日志 `tray fit items=铺满,宽度适配,高度适配,等比完整`）
   - ──
   - `重置窗口比例` → `ResetProportions()`（当前并排风格比例复位）
-  - `清空并排（还原窗口）` → `ClearAllTiled()`：所有并排窗口 `ClearTileDecor + RestoreOriginal`，清 `_tiled / _free`，回 n=0（日志 `tray clear tiled`）
+  - `清空并排（还原窗口）` → `ClearAllTiled()`：所有并排窗口 `ClearTileDecor + RestoreOriginal`，清 `_tiled / _free`，回 n=0（日志 `tray clear tiled`；接管任务栏时还原后立即收进 deck 隐藏）
   - ──
-  - `退出 TileDeck` → `Close()`（走正常关闭：释放 AppBar、托盘、还原窗口）
+  - `退出 TileDeck` → `Close()`（走正常关闭：释放 AppBar、托盘、还原窗口；接管时把收起的窗口全部恢复显示）
 - 退出时 `OnFormClosed` 先 `_tray.Visible=false / Dispose`、清菜单与图标句柄。
 
-## 不接管 / 原位还原
+## 默认不接管 / 原位还原
 
-- TileDeck 运行时**不最小化、不移动、不改 z 序**任何非并排窗口：启动后桌面原样；用户自己新开的软件正常出现在屏幕上、正常进单列缩略图（看门狗 0.8s 扫一次）。
+- **默认（不接管任务栏）**：TileDeck 运行时**不最小化、不移动、不改 z 序**任何非并排窗口：启动后桌面原样；用户自己新开的软件正常出现在屏幕上、正常进单列缩略图（看门狗 0.8s 扫一次）。
+- **接管任务栏（1.9）：deck 独占控制所有程序的显示**：
+  - 开启时把所有候选窗口里不在当前显示集合（`_tiled`）的可见窗口 `ShowWindow(SW_HIDE)` 收进 deck（`_stowed` 记录收起前是普通/最大化/最小化状态）：屏幕、任务栏、Alt+Tab 都看不到，只能通过点 deck 槽位显示；DWM 缩略图仍保留最后画面（隐藏后不丢）。
+  - **显示集合 = `_tiled`**：左键槽位 = 单窗（替换旧窗口：旧窗口 `RestoreOriginal` 后立即 `StowWindow` 收进 deck）；右键槽位 = 加入并排（其余仍隐藏）；再右键 = 移出并排（`RestoreOriginal` 后 `StowWindow` 收进 deck）；托盘「清空并排」同理全部收进 deck。
+  - 新开的程序（0.8s 看门狗发现后进入 deck）自动隐藏收进 deck；任何被收起但被外部重新显示出来的窗口，下一轮看门狗 `SW_HIDE` 藏回去（日志 `takeover restow`）。收不进去的管理员窗口记 `_stowFailed` 并只记一次 `takeover stow fail`，不会每 tick 刷日志。
+  - 关闭接管 / 退出：所有 `_stowed` 窗口恢复显示（原来最大化/最小化的恢复对应状态，普通窗口 `SW_SHOWNA` 不抢焦点）；并排窗口按原逻辑 `RestoreOriginal` 还原。Windows 任务栏全程不动、工作区/侧栏尺寸不变。
 - 窗口被右键加入并排的瞬间记下它的「原位 + 是否最大化」（`GetWindowPlacement.rcNormalPosition`，最小化的窗口也能记到正常位置）。
-- 还原时机：右键移出并排 / 被左键切单窗顶替 / 退出 TileDeck / 托盘「清空并排」。原来是最大化的重新最大化，否则 `SetWindowPos` 回原矩形并显示。
-- 用户自己把**正在平铺**的窗口最小化或隐藏 → 自动移出并排重排（不抢着还原，尊重用户的最小化）。
+- 还原时机：右键移出并排 / 被左键切单窗顶替 / 退出 TileDeck / 托盘「清空并排」。原来是最大化的重新最大化，否则 `SetWindowPos` 回原矩形并显示（接管时随后再收起隐藏）。
+- 用户自己把**正在平铺**的窗口最小化或隐藏 → 自动移出并排重排（不抢着还原，尊重用户的最小化；接管时下一轮直接收进 deck）。
 - 管理员权限窗口提不动也移动不了（侧栏底部黄色提示）；`TILEDECK_FILTER` 测试过滤仍然生效。
 
 ## 侧栏网格：单列缩略图（1.0，1.2 默认宽 200）
@@ -341,7 +351,7 @@
 - 虚拟屏真实窗口被压在 z 序最底部，用 Alt+Tab 直接露出它时显示的是虚拟分辨率原貌，可能盖过邻居；点一下格子里的画面（帧）即压回并保持前台。
 - 管理员权限窗口无法移动：点击它的槽位不并入网格，只把它从最小化唤醒到原位置，并在侧栏底部给出黄色提示（需以管理员身份运行 TileDeck 才能并入网格）。
 - 真实桌面网格分类依赖资源管理器桌面 ListView（跨进程读写图标坐标）；桌面开着「自动排列图标」时会临时关掉该样式、退出恢复。**强杀 TileDeck 进程不会还原桌面图标**（请用 `✕` / 托盘「退出」正常退出）；桌面图标极多排不下时退化为整体连续网格（会超出屏幕下方，可手动整理）。
-- 1.8 接管任务栏只隐藏主屏主任务栏（`Shell_TrayWnd`；多屏/副任务栏未处理），且接管状态不持久化（每次启动默认不接管）。接管后 Windows 任务栏的时钟/开始按钮/托盘图标都随之隐藏——需要时用侧栏空白处右键菜单切回「不接管任务栏」。
+- 1.9 接管任务栏只控制「候选顶层窗口」（有标题、非工具窗、非 cloaked、非托盘图标，受 `TILEDECK_FILTER` 影响）：无标题窗口、工具窗、UWP cloaked 窗口、托盘图标、桌面/任务栏本身不在控制范围；管理员权限窗口（UIPI 拒绝 `SW_HIDE`）收不进 deck（日志 `takeover stow fail`，需以管理员身份运行 TileDeck）；新开窗口最多约 0.8s 后才会被收进；接管状态不持久化（每次启动默认不接管）；接管中强杀进程，已被 `SW_HIDE` 的窗口不会自动恢复（会保持隐藏），请用 `✕` / 菜单正常退出。
 - `--no-reserve` 启动参数：不注册 AppBar、不占工作区（悬浮覆盖在最右侧）。
 
 ## 构建
@@ -356,14 +366,14 @@ dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile
 ## 调试（可选环境变量）
 
 - `TILEDECK_LOG=<文件路径>`：写入状态：
-  - `hwnd=0x..`、`sbw=侧栏宽`、`theme=light|dark`、`glass=0|1`、`tray=0|1`、`scale=..`、`themeBtn=cx,cy`、`preview=..`、`backdrop=..`、`layout=n=.. style=..`、`mdir=窗数:方向,…`（1.5：每个窗数记住的主窗方向，0=主左 1=主右 2=主上 3=主下，未点过的窗数不出现）、`frameFit=fill|width|height|contain`（1.7：虚拟屏显示方式，默认 fill）、`taskbar=0|1`（1.8：1=接管任务栏/任务栏隐藏+工作区整屏 2360×1440，0=不接管默认）、`nav=..|..|..`（关闭按钮中心）。
+  - `hwnd=0x..`、`sbw=侧栏宽`、`theme=light|dark`、`glass=0|1`、`tray=0|1`、`scale=..`、`themeBtn=cx,cy`、`preview=..`、`backdrop=..`、`layout=n=.. style=..`、`mdir=窗数:方向,…`（1.5：每个窗数记住的主窗方向，0=主左 1=主右 2=主上 3=主下，未点过的窗数不出现）、`frameFit=fill|width|height|contain`（1.7：虚拟屏显示方式，默认 fill）、`taskbar=0|1`（1.9：1=接管任务栏/deck 独占控制显示，0=不接管默认）、`stowed=N`（1.9：被收进 deck 隐藏的窗口数）、`nav=..|..|..`（关闭按钮中心）。
   - `page=0 pages=1 tiled=N thumbs=N workspace=x,y,w,h`（单列后 pages 恒为 1）。
   - `scale=0.###`（单列缩略图整体缩小比例，放得下为 1）、`slotN=标题|cx|cy|thumb`、`chip=Kind:Index:cx,cy:文本`（Kind：0=布局风格（含 `其他布局` 与 1.6 的单按钮 `1-N`）、1=重置比例、2=主窗位置方向（Index 0..3 = 主左/主右/主上/主下）；`1-N` chip 的 Index = `MasterIndex(n, 该窗数当前方向)`（= 方向号 0..3），换方向/换窗数后同步刷新；其余风格 Index 为 `Styles.For(n)` 下标）、`chipoff=Kind:Index:文本`（所有灰掉的 chip，按显示顺序）、`gutterN`、`scaledN`。
   - `expectN=标题|x,y,w,h|scaled(0/1)|free(0/1)|cellX,cellY,cellW,cellH`（1.2 格式：free=1 表示用户亲手拖/拉过的格内自定义尺寸，free=0 时 rect=cell 铺满）。
   - 真实桌面网格分类（1.3）：`desksort=1|总数|可用网格列x行|格宽x格高|网格起点X,Y|auto|gridSnap|fits`（或 `desksort=0|disabled` / `desksort=-1|错误`）；`deskgroupK=类型|数量|块列x块行|块起列,块起行`；`deskitemK=类型|名称|视图x,视图y|同名出现序`（按排版顺序；视图坐标 = 真实桌面 ListView 坐标）。
-  - 事件行：`mousedown`、`applylayout`、`saveorig`、`restoreorig`、`freedrag start/clamp/end`、`moveblock start/end`、`chip disabled kind=.. idx=.. text=[..] n=.. need=..`（1.4 点了灰掉的 chip）、`tray ready`、`tray activate`、`traymenu open tiled=.. light=.. fit=.. taskbar=0|1`、`sidebar menu at x,y`（1.8 侧栏空白右键）、`taskbar takeover=1|0 hwnd=0x.. visible=0|1`（1.8 切换接管/恢复）、`taskbar rehidden`（1.8 看门狗重新隐藏）、`tray clear tiled`、`frame fit set mode=.. name=.. frames=N`（1.7 托盘菜单切换显示方式）、`tray fit items=铺满,宽度适配,高度适配,等比完整` / `tray taskbar items=接管任务栏,不接管任务栏（默认）`（启动建菜单）、`theme=solid|glass light=0|1`、`preview show`、`dragbegin/dragend`、`deckdrag`、`unmanageable hwnd=.. err=.. title=[..] iconic=0|1`（1.3.1）。`desksort arrange ... ms=毫秒` / `desksort restore ... ms=毫秒`（1.3.1 耗时）。
+  - 事件行：`mousedown`、`applylayout`、`saveorig`、`restoreorig`、`freedrag start/clamp/end`、`moveblock start/end`、`chip disabled kind=.. idx=.. text=[..] n=.. need=..`（1.4 点了灰掉的 chip）、`tray ready`、`tray activate`、`traymenu open tiled=.. light=.. fit=.. taskbar=0|1`、`sidebar menu at x,y`（1.8 侧栏空白右键）、`takeover stow hwnd=0x.. title=[..]` / `takeover restow ...` / `takeover unstow ...` / `takeover stow fail ...` / `takeover restored count=N`（1.9 接管任务栏：收进 deck / 外部显示后再藏回 / 从 deck 选中或恢复显示 / 管理员窗口收不进去 / 批量恢复数量）、`taskbar takeover=1 mode=deck-only stowed=.. tiled=..` / `taskbar takeover=0 mode=free restored=..`（1.9 切换接管/关闭）、`tray clear tiled`、`frame fit set mode=.. name=.. frames=N`（1.7 托盘菜单切换显示方式）、`tray fit items=铺满,宽度适配,高度适配,等比完整` / `tray taskbar items=接管任务栏,不接管任务栏（默认）`（启动建菜单）、`theme=solid|glass light=0|1`、`preview show`、`dragbegin/dragend`、`deckdrag`、`unmanageable hwnd=.. err=.. title=[..] iconic=0|1`（1.3.1）。`desksort arrange ... ms=毫秒` / `desksort restore ... ms=毫秒`（1.3.1 耗时）。
 - `TILEDECK_FIT=fill|width|height|contain`（1.7）：虚拟屏显示方式（铺满 / 宽度适配 / 高度适配 / 等比完整），默认 `fill`，无法识别回落 `fill`（自动化测试用）。
-- `TILEDECK_TAKE_TASKBAR=1`（1.8）：启动即接管任务栏（隐藏 Windows 任务栏，工作区 2360×1440）；非 `1` 一律不接管（默认）。
+- `TILEDECK_TAKE_TASKBAR=1`（1.9）：启动即接管任务栏 = deck 独占控制所有程序的显示（不隐藏 Windows 任务栏；启动时把所有非显示候选窗口收进 deck）；非 `1` 一律不接管（默认）。
 - `TILEDECK_FILTER=<标题前缀>`：只收标题以该前缀开头的窗口（自动化测试用，例如 `TD-Test`）。
 - `TILEDECK_DEBUG=1`：日志里追加每轮扫描到的候选窗口数（`scan visible=.. total=..`）。
 - `TILEDECK_NO_DESKTOP=1`：禁用真实桌面重排（state 只写 `desksort=0|disabled`，主测试套件隔离用；真实桌面重排由 `test-v13.ps1` 单独测）。
@@ -372,13 +382,13 @@ dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile
 ## 源码
 
 - `Program.cs` — 全部逻辑：WinForms + P/Invoke（`DwmRegisterThumbnail` 实时缩略图、`SHAppBarMessage` 停靠、`SetWindowCompositionAttribute` 亚克力、`SetWindowPos` 排版、`SetWinEventHook` 拖动监听、`IShellLinkW` 解析 .lnk、`SHGetImageList` 取 48px 图标、`Shell_NotifyIcon` 经 WinForms `NotifyIcon`）。
-  `Th` 主题，`Styles` 定义每种窗口数的分割树（含 `GridDim` 自适应行列、1.4 的 `Master(n)` / `SmallGrid(n)` / `SmallGridDim(n)` / `MasterIndex(n)` 1-N 主窗布局，1.5 扩成 `Master(n, dir)` 四方向 + `SmallGridDim(n, vertical)` 竖/横条自适应 + `MasterDirOf(n, idx)` / `MasterIndex(n, dir)`；旧 1 主多小与 1.5 吸收项合并为 `Styles.For(n)` 返回 `(Name, Build, MasterDir)`，MasterDir<0 即 `其他布局`），`GutterForm` 分隔条手柄，`FrameFit`/`FrameFits`（1.7 显示方式枚举与名称/键解析）+ `TileFrame` 虚拟屏帧（`ScaleX/ScaleY/Fit/Hud`，`SidebarForm.ComputeFit` 算 铺满/宽度适配/高度适配/等比完整，`SetFrameFit` 切换），`SidebarForm.FreeState` 格内自定义状态，`SidebarForm.SetTaskbarTakeover / ApplyTaskbarVisibility / EnsureTaskbarHidden / CurrentBaseRect`（1.8 接管任务栏：隐藏/恢复 `Shell_TrayWnd`、整屏工作区 2360×1440 ↔ 2360×1410、`PlaceAppBar` 接管时强制整屏高度），`PreviewPopup` 悬停大预览浮窗，`GlassBackdrop` 工作区毛玻璃层，`Acrylic` 亚克力封装，`DesktopTypeMap` 把桌面图标名字归类成「类型 + rank」，`DesktopArranger` 用系统图标网格 + 两阶段搬运重排真实桌面图标、退出还原。
-- 测试脚手架在 `%TEMP%\tiledeck-test\`（不进仓库；2026-12-27 在 v1.8.0 exe 上全绿，含真机桌面与管理员窗口验证）：
+  `Th` 主题，`Styles` 定义每种窗口数的分割树（含 `GridDim` 自适应行列、1.4 的 `Master(n)` / `SmallGrid(n)` / `SmallGridDim(n)` / `MasterIndex(n)` 1-N 主窗布局，1.5 扩成 `Master(n, dir)` 四方向 + `SmallGridDim(n, vertical)` 竖/横条自适应 + `MasterDirOf(n, idx)` / `MasterIndex(n, dir)`；旧 1 主多小与 1.5 吸收项合并为 `Styles.For(n)` 返回 `(Name, Build, MasterDir)`，MasterDir<0 即 `其他布局`），`GutterForm` 分隔条手柄，`FrameFit`/`FrameFits`（1.7 显示方式枚举与名称/键解析）+ `TileFrame` 虚拟屏帧（`ScaleX/ScaleY/Fit/Hud`，`SidebarForm.ComputeFit` 算 铺满/宽度适配/高度适配/等比完整，`SetFrameFit` 切换），`SidebarForm.FreeState` 格内自定义状态，`SidebarForm.SetTaskbarTakeover / StowWindow / UnstowWindow / UnstowAll / EnforceTakeoverStow / MarkTakenFromDeck`（1.9 接管任务栏：非当前显示窗口 `SW_HIDE` 收进 deck，点 deck 才显示，新窗口自动收进，切回不接管/退出全部恢复；不隐藏 Windows 任务栏、不动工作区），`PreviewPopup` 悬停大预览浮窗，`GlassBackdrop` 工作区毛玻璃层，`Acrylic` 亚克力封装，`DesktopTypeMap` 把桌面图标名字归类成「类型 + rank」，`DesktopArranger` 用系统图标网格 + 两阶段搬运重排真实桌面图标、退出还原。
+- 测试脚手架在 `%TEMP%\tiledeck-test\`（不进仓库；2026-12-28 在 v1.9.0 exe 上全绿，含真机桌面与管理员窗口验证）：
   - `test.ps1` 117 项断言：启动（200 宽单列 4 格 100×{102,226,350,474}）/ 不接管 / 悬停预览（贴 2360-12）/ 单窗默认充满 / 2 窗 主左+主上 70/30（1652/708、987/423）/ 3 窗 左1右2（708×705）/ 三列 70/15/15（1652/354/354）/ 原位还原 / 虚拟屏帧与点击映射（1.7：默认铺满 `Fit=(0,0,708,705)`、三列格子 `(0,0,354,1410)`、拖分隔条后 Fit 跟随新格子）/ 1.6 单窗·3 窗 chips 常显全灰（7 个：`1-N` + 4 方向 + `三列` + 重置，无 `1-x` 逐项；chipoff 数 = chip 数）、点灰掉的 `1-N` / 重置比例不切换 + 日志 `chip disabled ... need=2` / 分隔条 / 侧栏拖宽（200→162→200，工作区 2398）/ 平铺窗拖动放行但被夹回（freedrag）/ 隐藏保留 / 主题切换 / 退出还原。1.6：只有一个 `1-N` chip、点 `主上` → `n=2 style=2`、主上激活时 `1-N` chip 为 `0:2:…:1-N`、点回 `主左` → style=0；旧名 `三行/上1下2/左2右1` 不存在；`三列` 下标 4。
   - `test-v1.ps1` 19 项断言：A 段 10 项——16 个窗口单列整体缩小（1.6 chips 常显占位后 scale≈0.517、cellH=63、s0 中心 y=73、步距 67、末格 y=1078、不压 chips 面板；tiled=0 时 7 个 chip 全在且全灰）、滚轮不翻页、缩小格 hover；B 段 9 项——`TILEDECK_NO_DESKTOP=1` 下 `desksort=0|disabled` / 无 deskwin / 不自绘假桌面 / 真实桌面运行期间手动挪动图标不被抢回（跨 2 个刷新周期仍在原地）/ 不干预普通窗口；注：Explorer 会按工作区宽度缓存并回放图标布局（AppBar 缩到 2360 时自动套用缓存的 2360 布局），因此 B 段不再断言「运行中桌面快照不变」 / 主题 light↔dark / 退出进程结束 + 工作区恢复 + 桌面快照一致。
   - `test-v12.ps1` 40 项断言：deck 200 宽 + 工作区 2360×1410 + tray=1 / 单窗·2窗·3窗·4窗2×2·15窗5×3 全部默认铺满（free=0）/ 拉边缩小（左边界、底边、右边界）并记住 / 格内拖动 / 越界夹回（clamp）/ 切上下再切回保持尺寸偏移 / 拉大超格子被夹回 / 混排 / 移出还原 / 重新加入恢复默认铺满 / 单行↔网格 5×3 / 1.6：单窗 chips 7 个全灰；4 窗默认 `2×2`（style=4）且只有一个 `1-N` 可用（`0:0:…:1-N`，无 1-1..1-4）；15 窗默认网格（style=4）且 `1-N` 可用（无 1-13/1-14）；切 `主上`(style=2) 再切回 `主左`(style=0)。
   - `test-v13.ps1` 20 项断言（真实桌面）：`desksort=1|98|31x18|76x78|2583,3|0|1|1`、跨两个刷新周期稳定、图标数不变、全部目标在系统图标网格点上（格 76×78）/ 工作区 2360×1410 内、真实桌面位置 == deskitem（含重名图标按出现序对应）、多数相对启动前已移动、分组 rank 倒序且数量之和 = 总数、每类型独立九宫格块且块内逐格填充、块紧凑且落在可用网格内、块间至少空 1 格、不溢出、组内名称升序、格子不重叠、无 deskwin、退出还原逐项一致 + auto 状态复原。
   - `test-v16.ps1` 39 项断言（1.6 专项，替代已删除的 test-v15，6 个 `TD-Test-M01..M06` dummy）：n=0/1 时 7 个 chips（`1-N` + 主左/主右/主上/主下 + `三列` + 重置）全在且全灰、点灰 chip 日志 `n=.. need=2`（`1-N` kind=0 idx=0、`主左` kind=2 idx=0、重置）；n=2 默认 1-N 主左（1652/708），四方向几何逐一核对（主右镜像、主上 2360×987 + 423 条、主下镜像）且真实窗口 == 格子、主下激活时点 `1-N` 仍 style=3；n=3 默认主左、`主右` → 主 (708,0,1652,1410) + 左列 708×705 ×2、`主上` → 底部 1180×423 ×2、`三列`(style=4) 后点 `1-N` 沿用记住方向 主下；n=4 默认 2×2、1-N 四方向（主上 底部 787×423 ×3）；n=5/6 1-N 四方向（竖条 4 等分 / 2+2+1、横条 590×423 ×4 / 472×423 ×5），`网格 3×2` 后点 `1-N` 沿用 主上、`1-N` chip 的 Index 同步为 0:2；退出后进程结束 + 工作区恢复 2560×1410。
   - `test-v17.ps1` 23 项断言（1.7 专项，dummy D = 最小 1200×800、金菊色背景、客户区右下 (1040,660) 有 130×70 白标；3 窗 主左 → D 落在格子 (1652,705,708,705)）：不设 env 默认 `frameFit=fill` + 托盘菜单日志 4 项（`tray fit items=铺满,宽度适配,高度适配,等比完整`）；铺满 `Fit=(0,0,708,705)`、中心金菊色、y=60 也是内容（无黑边）、局部 (650,630) 白标（拉伸到右下）、点 Fit 中心 → D 收到 (592,369)；`TILEDECK_FIT=width` → `frameFit=width`、`Fit=(0,116,708,472)`、中心金菊色、y=60 非内容、y=630 非白标；`TILEDECK_FIT=height` → `Fit=(-175,0,1058,705)`（水平居中、左右各裁 175）、中心金菊色、点 Fit 中心 → (592,369)；`TILEDECK_FIT=contain` → `Fit=(0,116,708,472)`、y=60 非内容、白标在 Fit 内 (650,540)；`TILEDECK_FIT=bogus` 回落 `fill`；每次退出进程结束 + 工作区恢复 2560×1410。
-  - `test-v18.ps1` 14 项断言（1.8 专项，4 个 `TD-Test-A..D` dummy）：默认（不设 env）`taskbar=0`、日志含 `tray taskbar items=接管任务栏,不接管任务栏（默认）`、工作区 0,0,2360,1410、侧栏 200×1410、`Shell_TrayWnd` 可见、侧栏标题空白点 (60,20) 右键 → `sidebar menu at 60,20` + `traymenu open tiled=0 light=1 fit=fill taskbar=0`；`TILEDECK_TAKE_TASKBAR=1` → `taskbar=1`、日志 `taskbar takeover=1 ... visible=0`、任务栏隐藏、工作区 0,0,2360,1440、侧栏 200×1440、并排 2 窗 expect/真实窗口都是 A (0,0,1652,1440) + B (1652,0,708,1440)、退出后进程结束 + 任务栏可见 + 工作区 2560×1410 + 日志 `taskbar takeover=0`；`TILEDECK_TAKE_TASKBAR=yes` → 仍 `taskbar=0` 不接管。另用真实鼠标点菜单「接管任务栏」/「不接管任务栏」验证运行时切换（2360×1410 ↔ 2360×1440、任务栏隐藏 ↔ 显示）。
-  - 合计 **272 项**断言全绿（2026-12-27，v1.8.0 exe：test 117 / v1 19 / v12 40 / v13 20 / v16 39 / v17 23 / v18 14）。另有真机验证：最小化的管理员窗口（拼多多工作台）点槽位 → 1ms 内恢复到原位置、不并入网格、状态栏提示、日志 `unmanageable ... err=5 iconic=1`；桌面分类 98 图标 `ms≈358`。注：`test-v12.ps1` 的拉边/拖动项用真实鼠标（`DragReal`）驱动，机器正被手动操作时偶发失败，重跑即过。
+  - `test-v18.ps1` 22 项断言（1.9 专项，4 个 `TD-Test-A..D` dummy + 运行中另开 `TD-Test-E`）：默认（不设 env）`taskbar=0 stowed=0`、4 窗可见、工作区 0,0,2360,1410、侧栏 200×1410、`Shell_TrayWnd` 可见、侧栏空白右键 → `sidebar menu at 60,20` + `traymenu open ... taskbar=0`；菜单切「接管任务栏」→ `taskbar=1 stowed=4`、4 窗全隐藏、任务栏仍可见、工作区/侧栏仍 2360×1410 / 200×1410、日志 `taskbar takeover=1 mode=deck-only stowed=4 tiled=0` + 4 条 `takeover stow`；左键 A → A 显示 0,0,2360,1410、其余隐藏、stowed=3；右键 B → 2 窗并排 1-N 主左 A (0,0,1652,1410) + B (1652,0,708,1410)；再右键 B → B 还原原尺寸后隐藏收进 deck；左键 C → C 单窗、A 收进 deck；新开 E → 自动隐藏进 deck（槽位 5）；点 E → E 显示、C 收起；外部显示 C → 看门狗 restow 再隐藏；接管中退出 → 5 窗全部恢复可见、E 回原位置 520×320、任务栏可见、工作区 2560×1410、日志 `takeover restored count=4`；`TILEDECK_TAKE_TASKBAR=1` 启动即接管（4 窗隐藏、任务栏可见、工作区 2360×1410、4 槽 4 缩略图）；右键 A/B 并排 2 窗；菜单「清空并排」→ A/B 还原原尺寸 1900×1200 后也隐藏、tiled=0 stowed=4；菜单切「不接管任务栏（默认）」→ taskbar=0 stowed=0、4 窗全部恢复、日志 `taskbar takeover=0 mode=free restored=4`；退出进程结束 + 工作区 2560×1410；`TILEDECK_TAKE_TASKBAR=yes`（非 1）→ 仍 taskbar=0 不接管、4 窗可见。
+  - 合计 **280 项**断言全绿（2026-12-28，v1.9.0 exe：test 117 / v1 19 / v12 40 / v13 20 / v16 39 / v17 23 / v18 22）。另有真机验证：最小化的管理员窗口（拼多多工作台）点槽位 → 1ms 内恢复到原位置、不并入网格、状态栏提示、日志 `unmanageable ... err=5 iconic=1`；桌面分类 98 图标 `ms≈358`。注：`test-v12.ps1` 的拉边/拖动项用真实鼠标（`DragReal`）驱动，机器正被手动操作时偶发失败，重跑即过。
