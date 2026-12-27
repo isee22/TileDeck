@@ -8,7 +8,7 @@
     <Nullable>disable</Nullable>
     <AssemblyName>TileDeck</AssemblyName>
     <RootNamespace>TileDeck</RootNamespace>
-    <Version>1.6.0</Version>
+    <Version>1.7.0</Version>
     <Product>TileDeck</Product>
     <DebugType>none</DebugType>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>

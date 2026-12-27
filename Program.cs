@@ -464,6 +464,25 @@ internal sealed class ThumbEntry
 
 // ---------------------------------------------------------------------- layout tree
 
+/// <summary>1.7: 虚拟屏窗口（自身最小尺寸大于格子、只能缩小显示）在格子帧（TileFrame）里的显示方式。
+/// 1.7 起默认 Fill「铺满」—— DWM 缩略图直接拉伸到整个格子，不留黑边；托盘右键菜单可切换 铺满 / 宽度适配 / 高度适配 / 等比完整（1.1~1.6 的等比居中）。</summary>
+internal enum FrameFit { Fill = 0, Width = 1, Height = 2, Contain = 3 }
+
+internal static class FrameFits
+{
+    public static readonly string[] Names = { "铺满", "宽度适配", "高度适配", "等比完整" };
+    public static readonly string[] Keys = { "fill", "width", "height", "contain" };
+    public static string Key(FrameFit f) => Keys[(int)f];
+    public static bool TryParse(string s, out FrameFit f)
+    {
+        f = FrameFit.Fill;
+        if (string.IsNullOrEmpty(s)) return false;
+        s = s.Trim().ToLowerInvariant();
+        for (int i = 0; i < Keys.Length; i++) if (Keys[i] == s) { f = (FrameFit)i; return true; }
+        return false;
+    }
+}
+
 internal enum SplitDir { Row, Col }   // Row: children side by side (left -> right); Col: stacked (top -> bottom)
 
 internal sealed class Leaf
@@ -773,7 +792,8 @@ internal sealed class TileFrame : Form
     private readonly SidebarForm _deck;
     public IntPtr Target = IntPtr.Zero;      // real window shown behind this frame
     public IntPtr Thumb = IntPtr.Zero;
-    public Rectangle Fit = Rectangle.Empty;  // where the scaled image is drawn (client coords)
+    public Rectangle Fit = Rectangle.Empty;  // where the scaled image is drawn (client coords; 1.7: 可能超出帧 = 被帧裁掉)
+    public double ScaleX = 1, ScaleY = 1;    // 1.7: 像素映射比例（铺满 = 非等比；其余 = 等比）
     public int VirtW, VirtH;                 // real window outer size (virtual screen)
     public string Hud = "";                  // 左上角比例角标（空 = 不画）
     private Font? _font;
@@ -1853,11 +1873,15 @@ public sealed class SidebarForm : Form
     private IntPtr _moveHook;
     private Native.WinEventProcDelegate _moveHookProc;
 
-    // 1.2: 右下角系统托盘图标（程序菜单）：左键把侧栏激活到前台，右键菜单 = 简单设置（浅色/深色主题、重置窗口比例、清空并排）+ 退出
+    // 1.2: 右下角系统托盘图标（程序菜单）：左键把侧栏激活到前台，右键菜单 = 简单设置（浅色/深色主题、窗口显示方式、重置窗口比例、清空并排）+ 退出
     private NotifyIcon? _tray;
     private ContextMenuStrip? _trayMenu;
     private Icon? _trayIcon;
     private ToolStripMenuItem? _trayThemeLight, _trayThemeDark, _trayReset, _trayClear;
+    // 1.7: 虚拟屏显示方式（铺满 / 宽度适配 / 高度适配 / 等比完整）—— 托盘右键子菜单；默认铺满
+    private FrameFit _frameFit = FrameFit.Fill;
+    private ToolStripMenuItem? _trayFitMenu;
+    private ToolStripMenuItem?[] _trayFitItems = new ToolStripMenuItem?[4];
 
     // 0.7: 悬停大预览（鼠标停在九宫格格子上 → 侧栏左侧弹出实时大缩略图）
     private PreviewPopup? _preview;
@@ -1881,6 +1905,8 @@ public sealed class SidebarForm : Form
 
         _timer = new System.Windows.Forms.Timer { Interval = 800 };
         _timer.Tick += (_, _) => { TryRefresh(); TickDesktop(); };
+        // 1.7: 启动时的虚拟屏显示方式（默认铺满；调试变量 TILEDECK_FIT=fill|width|height|contain，平时用托盘右键菜单切）
+        _frameFit = FrameFits.TryParse(Environment.GetEnvironmentVariable("TILEDECK_FIT"), out var ff0) ? ff0 : FrameFit.Fill;
         _hoverTimer = new System.Windows.Forms.Timer { Interval = 140 };
         _hoverTimer.Tick += (_, _) => { _hoverTimer!.Stop(); ShowHoverPreview(); };
         _zFixTimer = new System.Windows.Forms.Timer { Interval = 150 };
@@ -2068,16 +2094,28 @@ public sealed class SidebarForm : Form
             _trayThemeDark = new ToolStripMenuItem("深色主题", null, (_, _) => SetTheme(false));
             _trayReset = new ToolStripMenuItem("重置窗口比例", null, (_, _) => ResetProportions());
             _trayClear = new ToolStripMenuItem("清空并排（还原窗口）", null, (_, _) => ClearAllTiled());
+            // 1.7: 虚拟屏程序在格子里的显示方式子菜单（默认铺满；切换后立即重算所有虚拟屏帧）
+            _trayFitMenu = new ToolStripMenuItem("窗口显示方式");
+            for (int fi0 = 0; fi0 < FrameFits.Names.Length; fi0++)
+            {
+                var fv = (FrameFit)fi0;
+                var item = new ToolStripMenuItem(FrameFits.Names[fi0] + (fi0 == 0 ? "（默认）" : ""), null, (_, _) => SetFrameFit(fv));
+                _trayFitItems[fi0] = item;
+                _trayFitMenu.DropDownItems.Add(item);
+            }
             var exit = new ToolStripMenuItem("退出 TileDeck", null, (_, _) => Close());
-            _trayMenu.Items.Add(new ToolStripMenuItem("TileDeck 1.6.0") { Enabled = false });
+            _trayMenu.Items.Add(new ToolStripMenuItem("TileDeck 1.7.0") { Enabled = false });
             _trayMenu.Items.Add(new ToolStripSeparator());
             _trayMenu.Items.Add(_trayThemeLight);
             _trayMenu.Items.Add(_trayThemeDark);
+            _trayMenu.Items.Add(new ToolStripSeparator());
+            _trayMenu.Items.Add(_trayFitMenu);
             _trayMenu.Items.Add(new ToolStripSeparator());
             _trayMenu.Items.Add(_trayReset);
             _trayMenu.Items.Add(_trayClear);
             _trayMenu.Items.Add(new ToolStripSeparator());
             _trayMenu.Items.Add(exit);
+            LogLine("tray fit items=" + string.Join(",", FrameFits.Names));
             _trayIcon = MakeTrayIcon();
             _tray = new NotifyIcon
             {
@@ -2097,9 +2135,12 @@ public sealed class SidebarForm : Form
     {
         if (_trayThemeLight != null) _trayThemeLight.Checked = Th.IsLight;
         if (_trayThemeDark != null) _trayThemeDark.Checked = !Th.IsLight;
+        if (_trayFitMenu != null) _trayFitMenu.Enabled = true;
+        for (int fi1 = 0; fi1 < _trayFitItems.Length; fi1++)
+            if (_trayFitItems[fi1] != null) _trayFitItems[fi1]!.Checked = (int)_frameFit == fi1;
         if (_trayReset != null) _trayReset.Enabled = _tiled.Count >= 2;
         if (_trayClear != null) _trayClear.Enabled = _tiled.Count > 0;
-        LogLine($"traymenu open tiled={_tiled.Count} light={(Th.IsLight ? 1 : 0)}");
+        LogLine($"traymenu open tiled={_tiled.Count} light={(Th.IsLight ? 1 : 0)} fit={FrameFits.Key(_frameFit)}");
     }
 
     /// <summary>1.2: 托盘左键 → 把侧栏（deck）带到前台。</summary>
@@ -2935,6 +2976,55 @@ public sealed class SidebarForm : Form
 
     /// <summary>1.1: 帧只做「虚拟屏适配」——窗口最小尺寸大于格子时，把真实窗口（虚拟分辨率 vw×vh）等比缩小塞进格子显示。
     /// 显示放大（缩放档位 / 100% 原始像素 / 平移）已移除。</summary>
+    /// <summary>1.7: 给定格子、虚拟分辨率与显示方式，算出 DWM 缩略图在帧里的目标矩形 Fit（相对格子左上角；可能超出格子 = 被格子裁掉）、
+    /// 像素映射比例 ScaleX/ScaleY 与左上角角标 HUD 文本。
+    ///   Fill 铺满（默认）：拉伸到整个格子（sx≠sy，不留黑边）；HUD「铺满」
+    ///   Width 宽度适配：等比缩放到宽度 = 格子宽，垂直居中（高度多出来 → 上下对称裁掉；不够高 → 上下留边）；HUD「宽适配 NN%」
+    ///   Height 高度适配：等比缩放到高度 = 格子高，水平居中（宽度多出来 → 左右对称裁掉；不够宽 → 左右留边）；HUD「高适配 NN%」
+    ///   Contain 等比完整：整幅画面放进格子并居中（1.1~1.6 的行为，四边可能留黑边）；HUD「等比 NN%」</summary>
+    internal static void ComputeFit(Rectangle cell, int vw, int vh, FrameFit mode, out Rectangle fit, out double sx, out double sy, out string hud)
+    {
+        int cw = Math.Max(1, cell.Width), ch = Math.Max(1, cell.Height);
+        vw = Math.Max(1, vw); vh = Math.Max(1, vh);
+        switch (mode)
+        {
+            case FrameFit.Width:
+            {
+                double sc = (double)cw / vw;
+                int dh = Math.Max(1, (int)Math.Round(vh * sc));
+                fit = new Rectangle(0, (ch - dh) / 2, cw, dh);
+                sx = sy = sc;
+                hud = $"宽适配 {Math.Round(sc * 100)}%";
+                break;
+            }
+            case FrameFit.Height:
+            {
+                double sc = (double)ch / vh;
+                int dw = Math.Max(1, (int)Math.Round(vw * sc));
+                fit = new Rectangle((cw - dw) / 2, 0, dw, ch);
+                sx = sy = sc;
+                hud = $"高适配 {Math.Round(sc * 100)}%";
+                break;
+            }
+            case FrameFit.Contain:
+            {
+                double sc = Math.Min((double)cw / vw, (double)ch / vh);
+                int dw = Math.Max(1, (int)Math.Round(vw * sc));
+                int dh = Math.Max(1, (int)Math.Round(vh * sc));
+                fit = new Rectangle((cw - dw) / 2, (ch - dh) / 2, dw, dh);
+                sx = sy = sc;
+                hud = sc < 0.985 ? $"等比 {Math.Round(sc * 100)}%" : "";
+                break;
+            }
+            default: // FrameFit.Fill
+                fit = new Rectangle(0, 0, cw, ch);
+                sx = (double)cw / vw;
+                sy = (double)ch / vh;
+                hud = "铺满";
+                break;
+        }
+    }
+
     private void UpdateFrame(Rectangle cell, IntPtr h, int vw, int vh)
     {
         var f = FrameOf(h);
@@ -2944,13 +3034,8 @@ public sealed class SidebarForm : Form
             _frames.Add(f);
         }
         bool retarget = f.Target != h;
-        double sc = Math.Min((double)cell.Width / vw, (double)cell.Height / vh);
-        int dw = Math.Max(1, (int)Math.Round(vw * sc));
-        int dh = Math.Max(1, (int)Math.Round(vh * sc));
-        // 整幅画面都能放进格子 → 居中，不溢出
-        var fit = new Rectangle((cell.Width - dw) / 2, (cell.Height - dh) / 2, dw, dh);
-        // 角标：等比缩小显示（虚拟屏）时标出实际比例
-        f.Hud = sc < 0.985 ? $"适配 {Math.Round(sc * 100)}%" : "";
+        ComputeFit(cell, vw, vh, _frameFit, out var fit, out double sx, out double sy, out string hud);
+        f.Hud = hud;
 
         if (retarget && f.Thumb != IntPtr.Zero)
         {
@@ -2961,6 +3046,8 @@ public sealed class SidebarForm : Form
         f.VirtW = vw;
         f.VirtH = vh;
         f.Fit = fit;
+        f.ScaleX = sx;
+        f.ScaleY = sy;
         if (f.Bounds != cell) f.Bounds = cell;
         if (!f.Visible) f.Show();
         if (f.Thumb == IntPtr.Zero)
@@ -2969,10 +3056,14 @@ public sealed class SidebarForm : Form
         }
         if (f.Thumb != IntPtr.Zero)
         {
+            // 1.7: 目的矩形裁到帧的客户区（宽度/高度适配时 Fit 可能超出格子）
+            var dst = Rectangle.Intersect(fit, new Rectangle(0, 0, cell.Width, cell.Height));
+            if (dst.Width < 1) dst.Width = 1;
+            if (dst.Height < 1) dst.Height = 1;
             var props = new Native.DWM_THUMBNAIL_PROPERTIES
             {
                 dwFlags = Native.DWM_TNP_RECTDESTINATION | Native.DWM_TNP_VISIBLE | Native.DWM_TNP_OPACITY,
-                rcDestination = new Native.RECT { Left = fit.Left, Top = fit.Top, Right = fit.Right, Bottom = fit.Bottom },
+                rcDestination = new Native.RECT { Left = dst.Left, Top = dst.Top, Right = dst.Right, Bottom = dst.Bottom },
                 opacity = 255,
                 fVisible = true,
                 fSourceClientAreaOnly = false,
@@ -2980,6 +3071,26 @@ public sealed class SidebarForm : Form
             Native.DwmUpdateThumbnailProperties(f.Thumb, ref props);
         }
         f.Invalidate();
+    }
+
+    /// <summary>1.7: 托盘菜单切换虚拟屏显示方式 → 立刻重算所有虚拟屏帧的 Fit / HUD / 缩略图目的矩形。</summary>
+    private void SetFrameFit(FrameFit mode)
+    {
+        _frameFit = mode;
+        int cnt = 0;
+        foreach (var e in _expect)
+        {
+            if (!e.Scaled) continue;
+            UpdateFrame(e.Cell, e.H, e.VirtW, e.VirtH);
+            cnt++;
+        }
+        if (cnt > 0)
+        {
+            PushScaledBelowBackdrop();
+            PromoteFrames();
+        }
+        LogLine($"frame fit set mode={FrameFits.Key(mode)} name={FrameFits.Names[(int)mode]} frames={cnt}");
+        LogState();
     }
 
     // raise every visible frame to the top of the normal z-band (frames never overlap each other's cells)
@@ -3047,9 +3158,11 @@ public sealed class SidebarForm : Form
         if (!Native.GetWindowRect(h, out var wr)) return;
         var cp = new Native.POINT { X = 0, Y = 0 };
         Native.ClientToScreen(h, ref cp);
-        double sc = (double)f.Fit.Width / f.VirtW;
-        double wx = (e.Location.X - f.Fit.X) / sc;
-        double wy = (e.Location.Y - f.Fit.Y) / sc;
+        // 1.7: 铺满 = 非等比（ScaleX ≠ ScaleY）；其它模式 = 等比
+        double sx = f.ScaleX > 0 ? f.ScaleX : (double)f.Fit.Width / Math.Max(1, f.VirtW);
+        double sy = f.ScaleY > 0 ? f.ScaleY : (double)f.Fit.Height / Math.Max(1, f.VirtH);
+        double wx = (e.Location.X - f.Fit.X) / sx;
+        double wy = (e.Location.Y - f.Fit.Y) / sy;
         int cx = (int)Math.Round(wr.Left + wx - cp.X);
         int cy = (int)Math.Round(wr.Top + wy - cp.Y);
         if (Native.GetClientRect(h, out var cr))
@@ -3854,6 +3967,7 @@ public sealed class SidebarForm : Form
             else sb.AppendLine("backdrop=");
             sb.AppendLine($"layout=n={n} style={styleIdx}");
             sb.AppendLine("mdir=" + string.Join(",", _masterDir.OrderBy(k => k.Key).Select(k => k.Key + ":" + k.Value)));   // 1.5: 每个窗数记住的主窗方向
+            sb.AppendLine("frameFit=" + FrameFits.Key(_frameFit));   // 1.7: 虚拟屏显示方式 fill|width|height|contain（默认 fill 铺满）
             sb.AppendLine("nav=" + Center(Rectangle.Empty) + "|" + Center(Rectangle.Empty) + "|" + Center(_closeRect));
             sb.AppendLine("tiledList=" + string.Join(" || ", _tiled.Select(TitleOf)));
             for (int i = 0; i < _deck.Count; i++)
