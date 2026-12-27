@@ -1,68 +1,76 @@
-# TileDeck 0.9（Windows 窗口坞：右侧缩略图 + 左侧主工作区平铺）
+# TileDeck 1.0（Windows 窗口坞：右侧单列缩略图 + 左侧主工作区平铺 + 虚拟桌面）
 
-右侧一列窗口缩略图（DWM 实时画面；宽 ≥ 220px 是 **2 列**，拖窄到 < 220px 自动变 **1 列**），**按窗口类型分组显示**：
-左侧是主工作区：**左键 = 切到单窗铺满（该窗口成为主窗）；右键 = 把该窗口加入并排（依次 2、3、4……，后加入的是小窗）**，再次右键已加入的窗口则移出并排。
-并排时可以在侧栏一键切换布局风格，也可以直接拖动窗口之间的分隔条调整大小。
+右侧一列窗口缩略图：**单列排满**（DWM 实时画面，不显示程序名、不分组条、不分页，窗口多到放不下就整列等比缩小），
+左侧是主工作区：**左键 = 切到单窗铺满（该窗口成为主窗）；右键 = 把该窗口加入并排（依次 2、3、4……，后加入的是小窗）**，再次右键已加入的窗口则移出并排；
+**没有任何并排窗口时，左侧工作区显示「虚拟桌面」**——把真实桌面的图标 / 文件夹按类型倒序分组排成网格，双击打开，只读不改真实桌面，退出 TileDeck 即关闭。
+整个界面默认**白色 / 浅色主题**，侧栏右上角一键切换深色。
 
 ## 界面预览
 
-| 3 窗 左1右2（主窗 70%） | 侧栏拖窄为 1 列 6 格 |
+| 3 窗 左1右2（主窗 70%）+ 单列缩略图 | 侧栏（单列 4 格，浅色，无名字） |
 |---|---|
-| ![3 窗左1右2](preview-0.9-3win.png) | ![1 列侧栏](preview-0.9-1col.png) |
-| 拖动分隔条调比例 | 三列 70/15/15 |
-| ![拖动分隔条](preview-0.9-drag.png) | ![三列](preview-0.9-3col.png) |
-| 按类型分组（浏览器 / 办公文档 / 开发工具 / 其他） | 显示放大 100% 原始像素 |
-| ![类型分组](preview-0.9-groups.png) | ![100% 放大](preview-0.9-zoom100.png) |
-| 悬停格子大预览 | |
-| ![悬停预览](preview-0.9-hover.png) | |
+| ![3 窗左1右2](preview-1.0-3win.png) | ![侧栏](preview-1.0-sidebar.png) |
+| 深色主题（点右上角太阳/月亮切换） | 虚拟桌面：按类型分组倒序网格（示例用假桌面目录截图） |
+| ![深色主题](preview-1.0-dark.png) | ![虚拟桌面](preview-1.0-desktop.png) |
 
-**0.9 新增**：
-- **九宫格按窗口类型分组显示**：每种类型先是一条分组条（左侧蓝条 + 类型名 + 该类型窗口总数），同类型的窗口排在分组条下面（2 列 / 1 列不变）；不同组各自起行、组间留 6px；页面只画到最后一个窗口，不再画空框。
-- **排序规则改为类型倒序**：按固定优先级倒序（rank 高在前）**浏览器 → 电商工作台 → 聊天通讯 → 办公文档 → 开发工具 → 终端 → 文件管理 → 设计图形 → 影音播放 → 游戏 → 系统工具 → 其他**；
-  同一类型内仍是 程序名降序 → 窗口标题降序 → 句柄升序。不受打开顺序影响，窗口重开位置也不变。
-- **类型判定（按进程名，不区分大小写）**：
+**1.0 新增**：
 
-| 类型 | 进程名（常见） |
-|---|---|
-| 浏览器 | chrome, msedge, firefox, brave, opera, vivaldi, chromium, arc, zen, 360se, 360chrome, qqbrowser, sogouexplorer, 2345explorer, ucbrowser, iexplore |
-| 电商工作台 | aliworkbench（千牛）, pddworkbench（拼多多）, qianniu, jinritemai, doudian, dianxiaomi, miaoshou, kwaishop, xiaodian, weimob, fxg |
-| 聊天通讯 | wechat / weixin / wechatappex, qq, tim, wxwork, feishu, lark, dingtalk, telegram, discord, slack, whatsapp, zoom, teams, skype, line |
-| 办公文档 | winword, excel, powerpnt, wps, et, wpp, wpspdf, onenote, outlook, acrobat, acrord32, foxitreader, obsidian, notion, typora, xmind, processon, notepad, wordpad, yuque |
-| 开发工具 | code, cursor, windsurf, trae, devenv, idea(64), pycharm(64), webstorm(64), goland(64), rider(64), clion(64), studio64, sublime_text, notepad++, zed, hbuilderx, dbeaver, navicat, postman, fiddler, sourcetree, githubdesktop, eclipse |
-| 终端 | windowsterminal, wt, pwsh, powershell, cmd, conhost, mintty, alacritty, wezterm, hyper, tabby, warp, putty, xshell, mobaxterm, finalshell, electerm, kitty |
-| 文件管理 | explorer, everything, totalcmd(64), winscp, filezilla, 7zfm, winrar, bandizip, teracopy, bcompare, doublecmd |
-| 设计图形 | photoshop, illustrator, figma, sketch, coreldrw, gimp, inkscape, krita, blender, mspaint, paintdotnet, canva, affinityphoto, affinitydesigner |
-| 影音播放 | potplayer, potplayermini(64), vlc, mpv, wmplayer, cloudmusic, qqmusic, kugou, spotify, bilibili, douyin, obs64, obs32, kmplayer, mpc-hc, mpc-be, itunes |
-| 游戏 | steam, epicgameslauncher, wegame, battlenet, uplay, origin, eadesktop, minecraft, javaw, leagueclient(ux) |
-| 系统工具 | win32calc, calc, taskmgr, snipaste, pixpin, ditto, quicklook, control, systemsettings, settings, regedit, mstsc, todesk, sunloginclient, rustdesk, anydesk, vmware, vmplayer, virtualboxvm |
-| 其他 | 以上都不匹配的默认归到这里 |
+- **deck 改为单列缩略图**：
+  - 所有候选窗口排成**一列**，宽度 = 整个侧栏（默认 240px，贴满左右边缘，不再有外边距 / 列间距）。
+  - 单格理想尺寸：宽 = 侧栏宽，高 = `round(宽 × 9/16) + 8`（240 宽 → 240×143），缩略图四边内缩 3px，格间距 4px。
+  - **放不下就整列等比缩小**：`cellH = (可用高 − 4×(n−1)) / n`，`scale = cellH / 理想格高`（最低 0.42 左右由可用高度决定；16 个窗口时 scale≈0.552，每格 79 高、步距 83）。
+  - 不再翻页（滚轮 / `‹ ›` 分页已删），不再有分组条，不再在格子上画程序名；hover 大预览**也不显示程序名**，只有实时画面 + 强调色描边。
+  - 排序规则沿用 0.9：类型 rank 倒序 → 程序名降序 → 窗口标题降序 → 句柄升序（不受打开顺序影响）。
+  - 底部状态栏仍显示「窗口 N · 已并排 M」，上方是「并排布局」风格 chips 和「显示放大」档位 chips（没有并排窗口时隐藏）。
+- **虚拟桌面（无并排窗口时）**：
+  - 条件：并排窗口数 = 0 且工作区足够大 → 显示 `DesktopView`，铺满左侧工作区，**压在 z 序最底部**（壁纸之上、所有普通窗口之下），不激活、不抢焦点、不挡用户自己打开的任何程序。
+  - 数据：读 **用户桌面 + 公共桌面** 两级目录（跳过隐藏 / 系统文件）；`.lnk` / `.url` 去掉扩展名显示，`.lnk` 解析目标后分类。**只读，不改动真实桌面任何布局**。
+  - 分类沿用 0.9 的 `TypeTable`（按进程名，浏览器 / 电商工作台 / 聊天通讯 / 办公文档 / 开发工具 / 终端 / 文件管理 / 设计图形 / 影音播放 / 游戏 / 系统工具 / 其他 12 类）；扩展名再补：文档、图片、音视频、压缩包；**文件夹 rank = 5**（和「文件管理」同级）；`.url` → 浏览器；`.lnk` 目标目录 → 文件夹。
+  - 排序：**类型 rank 倒序 → 类型名 → 图标名升序**，每隔类型一条分组条（左侧强调竖条 + 类型名 + 数量）。
+  - 网格：每行多个图标格（基准 112×~127，图标 48px + 两行名字），总高度超出可用高度就**整体等比缩小**（图标 / 格子 / 分组条一起缩，下限 0.42）。
+  - 交互：hover 高亮、单击选中、**双击打开**（`ShellExecute`，550ms 手测双击）；不改变真实桌面图标位置。
+  - 显示期间每 10s 重新读一次桌面目录（新建 / 删除桌面文件会自动出现 / 消失）；有任意窗口被加入并排 → 自动隐藏；移出全部并排 → 重新显示；退出 TileDeck → 窗口销毁。
+  - 标题行：「桌面 · 按类型分组 · 共 N 项 · 双击打开」。
+- **白色 / 浅色主题 + 深浅切换**：
+  - 新增 `Th` 全局主题（浅 / 深两套颜色）：侧栏底色、格子、描边、强调色、文字、分组条、chips、按钮、HUD、虚拟桌面、背景层、预览浮窗全部从 `Th` 取色。
+  - 默认**浅色**（白底 + 蓝强调 + 深色字）；侧栏右上角 `✕` 左边新增主题按钮（浅色时画月亮=切深色；深色时画太阳=切浅色，矢量绘制不依赖字体字形）。切换立即生效：侧栏、格子、chips、预览、虚拟桌面、分隔条一起换。
+  - **浅色主题下侧栏不再启用亚克力**（Win10 亚克力会把 GDI 文字渲染成发灰的浅蓝白；改为不透明铺底，保证字清楚）；深色主题恢复 0.4 的亚克力毛玻璃。
+  - 主题每次启动默认浅色（不持久化，见「已知限制」）。
 
-  改分类只需要改 `Program.cs` 里的 `TypeTable` 这一张表（`(类型名, rank, 进程名数组)`）。
+**0.9**：类型分组排序 + 类型表（1.0 保留用于排序与虚拟桌面分类；分组条 / 分页 / 自动 1↔2 列已被 1.0 单列方案取代）。
 
-**0.8 新增**：
-- **deck 重新变成单独的 app，不再强制接管**：删掉 0.5 的「独占显示」——启动 / 运行 / 退出都不再最小化用户自己打开的其它窗口，也不管它们的 z 序；
-  用户自己点任务栏、自己的窗口来了就来了，deck 只在九宫格里出现它的缩略图。
-  把窗口移出并排（右键）、被左键切单窗顶替、或者退出 TileDeck 时，该窗口**还原到加入并排前的原位置 / 原大小**（原来是最大化的重新最大化）；
-  用户自己把正在平铺的窗口最小化 / 隐藏，则只是把它移出并排，不抢着还原。
-- **2 窗左右 / 上下也按主次分 70/30**：1 号（先选的 / 一直是主窗）占 **70%**，2 号（之后右键加入的）作为小窗占 **30%**。
-  第一个选中的窗口始终是主窗，之后右键加入的窗口只往后面排（2/3/4…），不会再顶替主窗。
-  3 窗保持 70/30（三列 / 三行 70/15/15）；4 窗 2×2 平均，「左1右3 / 左3右1 / 上1下3 / 上3下1」这类 1 拖 3 的根权重仍是 50/50。
-- **deck 更窄 + 可缩到 1 列**：默认宽 240px（≈9.4% 屏宽，之前 300），可拖范围 150–900px；
-  拖到 **< 220px 自动切成 1 列 × 6 行**（大格子，每页 6 格），拖回 ≥ 220px 自动回到 2 列 10 格；分页、排序、九宫格状态全部保留。
-- **格子贴边无间隔**：去掉侧栏网格的 12px 外边距和格子之间的 8px 间隔——格子左右直接贴屏幕边缘、上下紧挨 header，把显示空间用满。
-- **删掉 300% 放大档**：档位变为 **适应 / 100% / 125% / 150% / 200%**（Ctrl+滚轮在 200% 封顶）。
-- 稳定性：虚拟屏窗口被异步前台激活抬起来时，排版结束后 150ms 会把它再压回 z 序底部（看门狗 0.8s 兜底）。
+**0.8**：deck 重新变成单独 app（不最小化 / 不移动 / 不改其它窗口）、2 窗 3 窗 70/30、默认 240 宽、格子贴边无间隔、删掉 300% 放大档。
 
-**0.7**：3 窗 70/30、deck 2 列收窄、去掉 1–9 编号、悬停 640×400 大预览、显示放大重做（100% 原始像素档 + 拖动/滚轮平移 + Ctrl+滚轮单格 + HUD）。
+**0.7**：3 窗 70/30、deck 收窄、去掉 1–9 编号、悬停 640×400 大预览、显示放大重做（100% 原始像素档 + 拖动/滚轮平移 + Ctrl+滚轮单格 + HUD）。
 **0.6**：候选窗口不丢（句柄在就留槽）、固定排序、禁止拖动平铺窗口、放大全排版常驻。
 **0.5**：无间隔通铺、虚拟屏格子缩放、~~deck 独占显示~~（0.8 已取消）。
 **0.4**：毛玻璃侧栏 + 工作区毛玻璃背景层；侧栏左边缘可拖动改宽度。
 **0.3**：格子比窗口最小尺寸还小时，按虚拟屏逻辑等比缩放显示整个窗口（绝不超出格子）。
 
+### 类型表（0.9 保留，1.0 用于窗口排序 + 虚拟桌面分类）
+
+| 类型 | rank | 进程名（常见） |
+|---|---|---|
+| 浏览器 | 11 | chrome, msedge, firefox, brave, opera, vivaldi, chromium, arc, zen, 360se, 360chrome, qqbrowser, sogouexplorer, 2345explorer, ucbrowser, iexplore |
+| 电商工作台 | 10 | aliworkbench（千牛）, pddworkbench（拼多多）, qianniu, jinritemai, doudian, dianxiaomi, miaoshou, kwaishop, xiaodian, weimob, fxg |
+| 聊天通讯 | 9 | wechat / weixin / wechatappex, qq, tim, wxwork, feishu, lark, dingtalk, telegram, discord, slack, whatsapp, zoom, teams, skype, line |
+| 办公文档 | 8 | winword, excel, powerpnt, wps, et, wpp, wpspdf, onenote, outlook, acrobat, acrord32, foxitreader, obsidian, notion, typora, xmind, processon, notepad, wordpad, yuque |
+| 开发工具 | 7 | code, cursor, windsurf, trae, devenv, idea(64), pycharm(64), webstorm(64), goland(64), rider(64), clion(64), studio64, sublime_text, notepad++, zed, hbuilderx, dbeaver, navicat, postman, fiddler, sourcetree, githubdesktop, eclipse |
+| 终端 | 6 | windowsterminal, wt, pwsh, powershell, cmd, conhost, mintty, alacritty, wezterm, hyper, tabby, warp, putty, xshell, mobaxterm, finalshell, electerm, kitty |
+| 文件管理 | 5 | explorer, everything, totalcmd(64), winscp, filezilla, 7zfm, winrar, bandizip, teracopy, bcompare, doublecmd |
+| 设计图形 | 4 | photoshop, illustrator, figma, sketch, coreldrw, gimp, inkscape, krita, blender, mspaint, paintdotnet, canva, affinityphoto, affinitydesigner |
+| 影音播放 | 3 | potplayer, potplayermini(64), vlc, mpv, wmplayer, cloudmusic, qqmusic, kugou, spotify, bilibili, douyin, obs64, obs32, kmplayer, mpc-hc, mpc-be, itunes |
+| 游戏 | 2 | steam, epicgameslauncher, wegame, battlenet, uplay, origin, eadesktop, minecraft, javaw, leagueclient(ux) |
+| 系统工具 | 1 | win32calc, calc, taskmgr, snipaste, pixpin, ditto, quicklook, control, systemsettings, settings, regedit, mstsc, todesk, sunloginclient, rustdesk, anydesk, vmware, vmplayer, virtualboxvm |
+| 其他 | 0 | 以上都不匹配的默认归到这里 |
+
+改分类只需要改 `Program.cs` 里的 `TypeTable` 这一张表（`(类型名, rank, 进程名数组)`）。
+虚拟桌面额外：**文件夹 rank = 5**（「文件夹」组和「文件管理」同级，排在它后面）；扩展名归类：文档（doc/docx/xls/xlsx/ppt/pptx/pdf/txt/md/wps/csv…）→ 办公文档、图片（png/jpg/psd/svg…）→ 设计图形、音视频 → 影音播放、压缩包（zip/rar/7z…）→ 文件管理。
+
 ## 运行
 
 - 双击 `dist\TileDeck.exe`（单文件，需本机有 .NET 8 Desktop Runtime；这台机器已装 SDK，直接能跑）。
-- 关闭：点侧栏右上角 `✕`；退出后 Windows 工作区自动恢复，还在并排里的窗口还原回原位。
+- 关闭：点侧栏右上角 `✕`；退出后 Windows 工作区自动恢复，还在并排里的窗口还原回原位，虚拟桌面窗口关闭。
 - 启动后侧栏以 AppBar 方式停靠在主屏右侧（默认 240px ≈ 9.4% 宽，拖动左边缘可改 150–900px），最大化的窗口只铺到左侧工作区，不会被侧栏遮住。
 - 请用 `✕` 正常退出：强杀进程可能残留 AppBar 占位；万一遇到，重启一次资源管理器（explorer.exe）即可恢复工作区。
 
@@ -71,8 +79,8 @@
 | 操作 | 效果 |
 |---|---|
 | 左键点格子里的窗口 | 切到单窗模式：该窗口（若被最小化则先还原）铺满左侧工作区并置前，成为主窗；之前并排里的其它窗口还原回原位 |
-| 右键点格子里的窗口 | 加入并排（新加入的排在后面当小窗）；对已并排的窗口再点一次右键 = 移出并排，并还原回加入前的原位 |
-| 鼠标停在格子上 | 约 0.14s 后在侧栏左侧弹出 640×400 大预览（实时画面 + 标题）；移开/点击收起 |
+| 右键点格子里的窗口 | 加入并排（新加入的排在后面当小窗）；对已并排的窗口再点一次右键 = 移出并排，并还原回加入前的原位；全部移出后虚拟桌面重新出现 |
+| 鼠标停在格子上 | 约 0.14s 后在侧栏左侧弹出 640×400 大预览（实时画面 + 强调色描边，**不显示程序名**）；移开/点击收起 |
 | 点侧栏「并排布局」下的风格按钮 | 立即切换当前并排布局风格，按钮高亮为当前风格 |
 | 点「↺ 重置比例」 | 当前风格恢复默认比例（2 窗 / 3 窗回到 70/30） |
 | 点「显示放大」下的 适应 / 100% / 125% / 150% / 200% | 所有平铺格子一起切换档位（100% = 1:1 原始像素；放大后溢出部分可平移查看） |
@@ -80,9 +88,11 @@
 | 双击格子 | 该格在「适应 ↔ 100%」之间切换（画面超出格子时；没超出的原生窗双击仍转发给窗口本身） |
 | Ctrl+滚轮（鼠标在某格上） | 只调这一格的放大档位（最高 200%），其它格不变 |
 | 拖动窗口之间的分隔条 | 平时隐形，鼠标移到两窗交界附近亮出蓝条；按住左右/上下拖动即可调整相邻窗口大小（每格最小 120px） |
-| 拖动侧栏左边缘 | 往左拖加宽、往右拖减宽（150–900px）；拖到 < 220px 自动变 1 列 6 行，拖回 ≥ 220px 回到 2 列 10 格。工作区（AppBar）随之伸缩，平铺/虚拟屏窗口实时重排 |
-| 滚轮 / 顶部 `‹ 1/2 ›` | 侧栏上滚轮：窗口超过一页时（2 列 10 个 / 1 列 6 个）分页 |
-| `✕` | 退出并恢复工作区，还在并排里的窗口还原原位 |
+| 拖动侧栏左边缘 | 往左拖加宽、往右拖减宽（150–900px）；单列格子宽度 / 高度 / 缩小比例实时重算，工作区（AppBar）随之伸缩，平铺窗口实时重排 |
+| 侧栏右上角主题按钮（月亮 / 太阳） | 浅色 ↔ 深色主题一键切换（全部界面同步） |
+| 虚拟桌面上单击 / 双击图标 | 单击选中高亮；双击打开（等同在真实桌面双击该图标） |
+| 虚拟桌面空白处右键 / 侧栏空白处 | 无菜单（只读视图，不改真实桌面） |
+| `✕` | 退出并恢复工作区，还在并排里的窗口还原原位，虚拟桌面关闭 |
 
 ### 并排布局风格
 
@@ -92,7 +102,6 @@
 | 3 | **左1右2**（主窗 70% 宽满高；右上 / 右下各占右侧 30% 列的一半） | 左1右2、上1下2、左2右1（均 70/30）、三列、三行（70/15/15） |
 | 4 | **2×2**（四块平均） | 2×2、左1右3、左3右1、上1下3、上3下1（这四种 1 拖 3 的根权重 50/50）、四列、四行 |
 | 5~9 | 网格（按行：3+2 / 3+3 / 3+2+2 / 3+3+2 / 3×3） | 网格、单行、单列 |
-| ≥10 | 分页（2 列每页 10 格 / 1 列每页 6 格） | 同 5~9 规则 |
 
 - 编号即加入并排的顺序：先并排的是 1（主窗），依次 2、3……；左键切单窗会把该窗口设为新的 1 号。
 - 切换窗口数（再右键加一个/移出一个）时按新窗口数的默认风格重新布局；同一窗口数下切换风格或点「重置比例」也会复位比例。
@@ -103,11 +112,22 @@
 
 ## 不接管 / 原位还原（0.8）
 
-- TileDeck 运行时**不最小化、不移动、不改 z 序**任何非并排窗口：启动后桌面原样；用户自己新开的软件正常出现在屏幕上、正常进九宫格（看门狗 0.8s 扫一次）。
+- TileDeck 运行时**不最小化、不移动、不改 z 序**任何非并排窗口：启动后桌面原样；用户自己新开的软件正常出现在屏幕上、正常进单列缩略图（看门狗 0.8s 扫一次）。
 - 窗口被右键加入并排的瞬间记下它的「原位 + 是否最大化」（`GetWindowPlacement.rcNormalPosition`，最小化的窗口也能记到正常位置）。
 - 还原时机：右键移出并排 / 被左键切单窗顶替 / 退出 TileDeck。原来是最大化的重新最大化，否则 `SetWindowPos` 回原矩形并显示。
 - 用户自己把**正在平铺**的窗口最小化或隐藏 → 自动移出并排重排（不抢着还原，尊重用户的最小化）。
 - 管理员权限窗口提不动也移动不了（侧栏底部黄色提示）；`TILEDECK_FILTER` 测试过滤仍然生效。
+
+## 侧栏网格：单列缩略图（1.0）
+
+- 侧栏始终 **单列**，宽度 150–900（默认 240），不再自动切 2 列 / 分页。
+- 布局：header 42 高 → 顶部开始排格子 → chips（并排布局 / 显示放大）贴底 → 状态栏最底。
+- 理想格：`cellW = 侧栏宽`；`cellH = round(宽 × 9/16) + 8`；格间距 4；缩略图内缩 3px。
+- 放不下（`n × 理想格高 + (n−1)×4 > 可用高`）时整列等比缩小：`cellH = (可用高 − 4×(n−1)) / n`，`scale = cellH / 理想格高`。
+  - 例：240 宽 4 个窗口 → 每格 240×143，中心 y = 113 / 260 / 407 / 554，scale = 1。
+  - 例：240 宽 16 个窗口 → 每格 240×79（scale≈0.552），首格中心 y=81，末格中心 y=1326，底边 1366（状态栏 1376 之上）。
+- 格子里只画缩略图，不画名字、不画编号、不画分组条；hover 预览同样不带标题文字。
+- 没有并排窗口时 chips 隐藏，工作区显示虚拟桌面；有并排时光玻璃背景层（`GlassBackdrop`）铺在平铺窗口下面、缝隙露出的是玻璃而不是别的程序。
 
 ## 虚拟屏（格子装不下窗口时）
 
@@ -117,7 +137,7 @@
 - **虚拟分辨率** = `max(格子尺寸, 窗口最小尺寸)`。例：最小 1200×800 的窗口放进 696×705 的右下格 → 虚拟屏 1200×800，适应档 Fit = 696×464 垂直居中。
 - 真实窗口保持虚拟分辨率原地显示，被压到 **z 序最底部**（溢出部分被邻窗 / 侧栏 / 屏幕边挡住），同时夹回屏幕内以保证 DWM 缩略图完整。
 - 格子由 **TileFrame**（无边框、不抢焦点、不进任务栏）完全盖住：DWM 缩略图把整个真实窗口**等比缩放**画进格子（比例不同上下或左右留黑边），实时刷新。
-- **缩放档位（0.8）**：`适应 / 100% / 125% / 150% / 200%`（300% 已删），只要有平铺窗口就常驻、全排版通用。
+- **缩放档位**：`适应 / 100% / 125% / 150% / 200%`（300% 已删），只要有平铺窗口就常驻、全排版通用。
   - `适应`：等比缩到刚好放进格子、居中（虚拟屏留黑边）。
   - `100%`：1:1 原始像素（虚拟屏原样显示，原生窗 1:1 与格子重合）；`125% / 150% / 200%`：在 1:1 基础上放大。
   - 画面大于格子时从左上角起显示，**左键拖动 / 滚轮（上下）/ Shift+滚轮（左右）** 平移（步长 = max(24, 格高/8)，夹在溢出范围内）。
@@ -127,49 +147,39 @@
 - **点击 / 滚轮映射**：拖动了就只平移不发点击；没拖动则把坐标按 Fit 换算回虚拟窗客户区转发（左键 / 右键 / 双击），滚轮在没溢出时原样转发。
 - 拖分隔条 / 换风格 / 增减窗口数后，虚拟分辨率与 Fit 重算，每格档位保持（被单格覆盖过的不变）。
 
-## 悬停大预览（0.7）
+## 悬停大预览（0.7 保留，1.0 去掉标题文字）
 
 - 鼠标移进有窗口的格子 → 启动 140ms 计时 → 在侧栏左侧弹出 640×400 的 `PreviewPopup`（无边框、TopMost、`WS_EX_NOACTIVATE`、不抢焦点）。
-- 内容：DWM 实时缩略图（等比放进内容区）、底栏窗口标题、强调色圆角描边。
+- 内容：DWM 实时缩略图（等比放进内容区，四周 8px 内边距）+ 强调色圆角描边；**1.0 起不再画底栏标题**（`TitleH = 0`）。
 - 位置：右边距侧栏 12px，垂直对准该格子的中线，并夹在屏幕内；预置下一格时原地换目标不闪烁。
-- 收起时机：鼠标移出格子、左/右键按下、目标窗口不在当前页 / 已销毁（看门狗 `RefreshPreview` 也会检查）。
+- 收起时机：鼠标移出格子、左/右键按下、目标窗口已销毁（看门狗 `RefreshPreview` 也会检查）。
 - 日志：`preview=1|标题|x,y,w,h` 或 `preview=0`；事件行 `preview show target=[..] idx=N rect=..`。
 
-## 侧栏网格与类型分组（0.8 / 0.9）
+## 毛玻璃背景（0.4 保留，1.0 随主题变化）
 
-- 宽度 ≥ 220px：2 列 = 每页 10 格（默认 240 → 每格 120 宽，缩略图 120×68 + 20 标题行）。
-- 宽度 < 220px：自动切 1 列 × 6 行 = 每页 6 格（拖到 150 → 每格 150 宽，缩略图约 150×84 + 20 标题行）。
-- 切换列数时把当前所有页面里的窗口拍平后按新每页格数重新分页，排序与所在位置（排序第几个）不变。
-- **按类型分组（0.9）**：每页从 `_headerRect` 下沿开始逐组排：每组先一条 24px 高的分组条（圆角深蓝底 + 左侧 3px 强调条 + 类型名 + 该类型窗口总数），组内格子按 2 列（或 1 列）首尾相接；组与组之间 6px 间隙；页面只画有窗口的格子，不再画空框。
-  - 例：默认 240 宽、一组「终端」4 个窗口时，分组条在 y=42..66，第一行格子中心 y = 66 + 88/2 = 110（x = 60 / 180），第二行 y = 198。
-  - 1 列（162 宽）时：分组条在 y=42..66，第一格中心 y = 66 + 111/2 = 121，第二格 y = 232。
-  - 分页方式不变：每页仍是 10 / 6 个窗口（按排序顺序切页）；同类型跨页时，下一页顶部会重新出现同名分组条，数量是该类型的窗口总数。
-- 无外边距、无间隔：格子左右贴屏幕边缘，第一行紧接分组条，列与列上下首尾相接，绘图里用 1px 圆角描边区分。
-
-## 毛玻璃背景（0.4 保留）
-
-- **侧栏（deck）**：整块 Acrylic 亚克力（`ACCENT_ENABLE_ACRYLICBLURBEHIND`，80% 深灰），格子 / 按钮 / chips 为半透明深色叠在玻璃上。
-- **工作区背景层（GlassBackdrop）**：不抢焦点、点击穿透，铺满左侧工作区，z 序在平铺窗口之下、虚拟屏窗口与其它普通窗口之上；n=0 时隐藏；看门狗每 0.8s 复位一次。
+- **侧栏（deck）**：深色主题下整块 Acrylic 亚克力（`ACCENT_ENABLE_ACRYLICBLURBEHIND`，`AcrylicTint=0xCC1A1B20`）；**浅色主题下禁用亚克力，改为不透明浅色铺底**（`Th.Bg`，避免 Win10 亚克力把文字渲染发灰）。
+- **工作区背景层（GlassBackdrop）**：不抢焦点、点击穿透，铺满左侧工作区，z 序在平铺窗口之下、虚拟屏窗口与其它普通窗口之上；n=0 时隐藏；看门狗每 0.8s 复位一次；浅色主题下也改成浅色毛玻璃（`Th.GlassBg` + 浅色 `AcrylicTint=0xF2FAFBFC`）。
 - 拖侧栏宽度期间临时关掉侧栏亚克力（避免 Win10 改尺寸卡顿），松手恢复；系统不支持亚克力自动回退纯色底。
 
 ## 行为细节
 
-- **固定排序（0.6 / 0.9）**：槽位 = 候选窗口按 **类型倒序（见 0.9 类型表）→ 程序名降序 → 窗口标题降序 → 句柄升序** 排序后的位置。不受打开顺序影响。
+- **固定排序（0.6 / 0.9）**：槽位 = 候选窗口按 **类型倒序（见类型表）→ 程序名降序 → 窗口标题降序 → 句柄升序** 排序后的位置。不受打开顺序影响。
 - **候选保留（0.6）**：窗口句柄只要 `IsWindow` 为真就留在候选里 —— 最小化、点 X 隐藏到托盘都不移除，句柄销毁才释放槽位。
 - **拖动拦截（0.6）**：平铺中的窗口进入系统移动/缩放循环即 `WM_CANCELMODE` 取消并重新套用布局；监听跳过本进程（分隔条 / 侧栏拖动不受影响）。
 - 分隔条手柄平时几乎全透明（Opacity 0.01，仍可点），悬停 0.55，拖动 0.85；不抢焦点。
-- 看门狗每 0.8s 检查平铺窗口是否被挪动/最大化、虚拟屏窗口是否被抬起、背景层位置，发现就重新套用布局（正在拖分隔条/侧栏时跳过）；被异步前台激活抬起的虚拟屏窗由 150ms 延时定时器再压回底部。
+- 看门狗每 0.8s 检查平铺窗口是否被挪动/最大化、虚拟屏窗口是否被抬起、背景层位置、虚拟桌面显隐，发现就重新套用布局（正在拖分隔条/侧栏时跳过）；被异步前台激活抬起的虚拟屏窗由 150ms 延时定时器再压回底部。
 
 ## 已知限制（原型）
 
-- 只管理主显示器；外接屏/多屏暂未处理（侧栏始终在主屏右侧）。
-- 比例、布局风格、缩放档位、侧栏宽度（含 1 列 / 2 列）、单格档位都不持久化，退出即清空；没有托盘图标，入口就是 exe。
+- 只管理主显示器；外接屏/多屏暂未处理（侧栏始终在主屏右侧，虚拟桌面只铺主屏工作区）。
+- 比例、布局风格、缩放档位、侧栏宽度、单格档位、**主题（深浅）**都不持久化，退出即清空（下次启动默认浅色）；没有托盘图标，入口就是 exe。
 - 放大档位下帧的 HUD 角标画在帧自身像素上，DWM 缩略图铺满整个格子时会盖住角标（留黑边的适应档可见）；判断当前档位以侧栏高亮的 chip 为准。
 - 悬停预览靠 DWM 缩略图 + 真实鼠标移动触发；远程桌面/自动化只投递 `WM_MOUSEMOVE` 消息不会触发计时器。
 - 依赖 DWM 缩略图：最小化窗口的缩略图显示最小化前最后画面。
 - 虚拟屏要求窗口最小尺寸 ≤ 整屏分辨率；比屏幕还大的部分在缩略图里是黑条。
 - 虚拟屏真实窗口被压在 z 序最底部，用 Alt+Tab 直接露出它时显示的是虚拟分辨率原貌，可能盖过邻居；点一下格子里的画面（帧）即压回并保持前台。
 - 管理员权限窗口无法移动，侧栏底部会给出黄色提示。
+- 虚拟桌面只列「用户桌面 + 公共桌面」两层（不递归子文件夹、不列回收站等系统图标）；虚拟桌面显示期间每 10s 整表重读一次（选中态会清空）；桌面图标数极多时最小缩到 0.42，再放不下就被裁掉底部（不会滚动）。
 - `--no-reserve` 启动参数：不注册 AppBar、不占工作区（悬浮覆盖在最右侧）。
 
 ## 构建
@@ -183,12 +193,22 @@ dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile
 
 ## 调试（可选环境变量）
 
-- `TILEDECK_LOG=<文件路径>`：写入状态（`workspace`、`sbw` 侧栏宽、`glass`、`zoom`、`preview`、`backdrop`、`layout`、`tiledList`、`slotN=标题|cx|cy|thumb`（2 列 10 个 / 1 列 6 个）、`groupK=类型|总数|x,y,w,h`（当前页的分组条）、`chip=Kind:Index:cx,cy:文本`、`gutterN`、`scaledN`、`expectN`）和事件行（`mousedown`、`applylayout`、`saveorig`、`restoreorig`、`grid cols=`、`zoom idx=`、`cellzoom`、`framepan`、`framepan drag`、`preview show`、`moveblock`、`dragbegin/dragend`、`deckdrag`）。
+- `TILEDECK_LOG=<文件路径>`：写入状态，1.0 字段：
+  - `hwnd=0x..`、`sbw=侧栏宽`、`theme=light|dark`、`glass=0|1`、`themeBtn=cx,cy`、`preview=..`、`backdrop=..`、`layout=n=.. style=..`、`nav=..|..|..`（关闭按钮中心）。
+  - `page=0 pages=1 tiled=N thumbs=N workspace=x,y,w,h`（单列后 pages 恒为 1）。
+  - `scale=0.###`（单列缩略图整体缩小比例，放得下为 1）、`slotN=标题|cx|cy|thumb`（缩略图中心坐标）、`chip=Kind:Index:cx,cy:文本`、`gutterN`、`scaledN`、`expectN`。
+  - `deskwin=0x..|x,y,w,h|visible|items`（虚拟桌面视图）、`deskgroupK=类型|数量`、`deskitemK=类型|名称|x,y,w,h`（按类型分组后的顺序）。
+  - 事件行：`mousedown`、`applylayout`、`saveorig`、`restoreorig`、`theme=solid|glass light=0|1`、`zoom idx=`、`cellzoom`、`framepan`、`preview show`、`moveblock`、`dragbegin/dragend`、`deckdrag`。
 - `TILEDECK_FILTER=<标题前缀>`：只收标题以该前缀开头的窗口（自动化测试用，例如 `TD-Test`）。
-- `TILEDECK_DEBUG=1`：日志里追加每轮扫描到的候选窗口数。
+- `TILEDECK_DEBUG=1`：日志里追加每轮扫描到的候选窗口数（`scan visible=.. total=..`）。
+- `TILEDECK_NO_DESKTOP=1`：不创建虚拟桌面视图（主测试套件隔离用）。
+- `TILEDECK_DESKTOP_DIR=<目录>`：只测试/截图用——虚拟桌面只读该目录，不读真实桌面（避免暴露隐私图标）。
 
 ## 源码
 
-- `Program.cs` — 全部逻辑：WinForms + P/Invoke（`DwmRegisterThumbnail` 实时缩略图、`SHAppBarMessage` 停靠、`SetWindowCompositionAttribute` 亚克力、`SetWindowPos` 排版、`SetWinEventHook` 拖动拦截）。
-  `Styles` 定义每种窗口数的分割树（2 窗 / 3 窗 70/30 权重），`GutterForm` 分隔条手柄，`TileFrame` 虚拟屏 / 放大帧（Fit、PanX/PanY、拖动平移、HUD），`PreviewPopup` 悬停大预览浮窗，`GlassBackdrop` 工作区毛玻璃层，`Acrylic` 封装亚克力开关。
-- `tests/`（脚手架在 `%TEMP%\tiledeck-test\`）：`test.ps1` 125 项断言覆盖启动（240 宽 / 2 列贴边 / 分组条 group0=终端|4|0,42,240,24）/ 不接管 / 悬停预览 / 单窗 / 2 窗左右+上下 70/30 / 3 窗 70/30 / 三列 70/15/15 / 原位还原 / 100%·150%·200% 档位（无 300%）/ 拖动与滚轮平移 / Ctrl+滚轮单格与封顶 / 分隔条 / 侧栏拖宽到 1 列再拖回 2 列 / 拖动拦截 / 隐藏保留 / 退出还原。
+- `Program.cs` — 全部逻辑：WinForms + P/Invoke（`DwmRegisterThumbnail` 实时缩略图、`SHAppBarMessage` 停靠、`SetWindowCompositionAttribute` 亚克力、`SetWindowPos` 排版、`SetWinEventHook` 拖动拦截、`IShellLinkW` 解析 .lnk、`SHGetImageList` 取 48px 图标）。
+  `Th` 主题，`Styles` 定义每种窗口数的分割树，`GutterForm` 分隔条手柄，`TileFrame` 虚拟屏 / 放大帧，`PreviewPopup` 悬停大预览浮窗，`GlassBackdrop` 工作区毛玻璃层，`Acrylic` 亚克力封装，`DesktopLoader` 读桌面图标并分类，`DesktopView` 虚拟桌面视图。
+- `tests/`（脚手架在 `%TEMP%\tiledeck-test\`，不进仓库）：
+  - `test.ps1` 130 项断言：启动（240 宽单列）/ 不接管 / 悬停预览 / 单窗 / 2 窗左右+上下 70/30 / 3 窗 70/30 / 三列 70/15/15 / 原位还原 / 100%·150%·200% 档位 / 拖动与滚轮平移 / Ctrl+滚轮单格与封顶 / 分隔条 / 侧栏拖宽 / 拖动拦截 / 隐藏保留 / 主题切换 / 退出还原。
+  - `test-v1.ps1` 24 项断言：16 个窗口单列整体缩小（scale≈0.552、不翻页）、滚轮不翻页、缩小格 hover、虚拟桌面显隐 / 分组倒序 / 组内名称升序 / 不重叠 / z 序在普通窗口与侧栏之下 / 不干预 / 主题切换同步 / 退出清理。
+  - 合计 154 项断言全绿（2026-12-27）。
