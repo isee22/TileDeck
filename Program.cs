@@ -386,7 +386,7 @@ internal static class Th
 {
     public static bool IsLight = true;
     public static Color Bg, Cell, CellBorder, Accent, Text, Sub, Warn, Sep;
-    public static Color BarBg, BarText, ChipBg, ChipBorder, ChipOnBg, ChipOnText, ChipOnBorder, BtnBg, BtnBorder;
+    public static Color BarBg, BarText, ChipBg, ChipBorder, ChipOnBg, ChipOnText, ChipOnBorder, ChipOffBg, ChipOffBorder, ChipOffText, BtnBg, BtnBorder;
     public static Color FrameBg, HudBg, HudBorder, HudText, GlassBg;
     public static uint AcrylicTint;
 
@@ -412,6 +412,9 @@ internal static class Th
             ChipOnBg = Color.FromArgb(37, 99, 235);
             ChipOnText = Color.White;
             ChipOnBorder = Color.FromArgb(37, 99, 235);
+            ChipOffBg = Color.FromArgb(249, 250, 252);
+            ChipOffBorder = Color.FromArgb(232, 235, 241);
+            ChipOffText = Color.FromArgb(178, 184, 196);
             BtnBg = Color.White;
             BtnBorder = Color.FromArgb(200, 207, 218);
             FrameBg = Color.FromArgb(233, 236, 242);
@@ -438,6 +441,9 @@ internal static class Th
             ChipOnBg = Color.FromArgb(30, 66, 110);
             ChipOnText = Color.White;
             ChipOnBorder = Color.FromArgb(77, 163, 255);
+            ChipOffBg = Color.FromArgb(28, 29, 34);
+            ChipOffBorder = Color.FromArgb(46, 49, 58);
+            ChipOffText = Color.FromArgb(86, 91, 104);
             BtnBg = Color.FromArgb(38, 40, 48);
             BtnBorder = Color.FromArgb(60, 63, 75);
             FrameBg = Color.FromArgb(15, 16, 20);
@@ -495,44 +501,106 @@ internal static class Styles
         return a;
     }
 
-    public static List<(string Name, Func<SplitNode> Build)> For(int n)
+    // 1.4: 每个 Styles.For(n) 列表里有一个 Master=true 的风格 =「1-N 主窗布局」（1 号主窗 70% + N=n-1 个小窗在右侧 30% 竖条里排小网格）。
+    //      n=2 复用「左右」(1-1)、n=3 复用「左1右2」(1-2)；n>=4 用 70/30 的 Master(n)（4 窗时是「1-3」，追加在列表末尾，不打乱旧下标）。
+    public static List<(string Name, Func<SplitNode> Build, bool Master)> For(int n)
     {
-        var list = new List<(string, Func<SplitNode>)>();
+        var list = new List<(string, Func<SplitNode>, bool)>();
         if (n == 2)
         {
             // 0.8: 左右 / 上下分割也按主次 —— 1 号（先选的主窗）占 70%，2 号（后加的）占 30%
-            list.Add(("左右", () => Row(new[] { 0.7, 0.3 }, L(0), L(1))));
-            list.Add(("上下", () => Col(new[] { 0.7, 0.3 }, L(0), L(1))));
+            list.Add(("左右", () => Row(new[] { 0.7, 0.3 }, L(0), L(1)), true));    // = 1-1（1 主 + 1 小）
+            list.Add(("上下", () => Col(new[] { 0.7, 0.3 }, L(0), L(1)), false));
         }
         else if (n == 3)
         {
             // 0.7: 3 窗不再平分 —— 主窗(1)占 70%，另外两格各占剩余 30% 的一半（各 15% 面积）
-            list.Add(("左1右2", () => Row(new[] { 0.7, 0.3 }, L(0), Col(Eq(2), L(1), L(2)))));
-            list.Add(("上1下2", () => Col(new[] { 0.7, 0.3 }, L(0), Row(Eq(2), L(1), L(2)))));
-            list.Add(("左2右1", () => Row(new[] { 0.3, 0.7 }, Col(Eq(2), L(0), L(1)), L(2))));
-            list.Add(("三列", () => Row(new[] { 0.7, 0.15, 0.15 }, L(0), L(1), L(2))));
-            list.Add(("三行", () => Col(new[] { 0.7, 0.15, 0.15 }, L(0), L(1), L(2))));
+            list.Add(("左1右2", () => Row(new[] { 0.7, 0.3 }, L(0), Col(Eq(2), L(1), L(2))), true));   // = 1-2（主左）
+            list.Add(("上1下2", () => Col(new[] { 0.7, 0.3 }, L(0), Row(Eq(2), L(1), L(2))), false));
+            list.Add(("左2右1", () => Row(new[] { 0.3, 0.7 }, Col(Eq(2), L(0), L(1)), L(2)), false));
+            list.Add(("三列", () => Row(new[] { 0.7, 0.15, 0.15 }, L(0), L(1), L(2)), false));
+            list.Add(("三行", () => Col(new[] { 0.7, 0.15, 0.15 }, L(0), L(1), L(2)), false));
         }
         else if (n == 4)
         {
-            list.Add(("2×2", () => Col(Eq(2), Row(Eq(2), L(0), L(1)), Row(Eq(2), L(2), L(3)))));
-            list.Add(("左1右3", () => Row(Eq(2), L(0), Col(Eq(3), L(1), L(2), L(3)))));
-            list.Add(("左3右1", () => Row(Eq(2), Col(Eq(3), L(0), L(1), L(2)), L(3))));
-            list.Add(("上1下3", () => Col(Eq(2), L(0), Row(Eq(3), L(1), L(2), L(3)))));
-            list.Add(("上3下1", () => Col(Eq(2), Row(Eq(3), L(0), L(1), L(2)), L(3))));
-            list.Add(("四列", () => Row(Eq(4), L(0), L(1), L(2), L(3))));
-            list.Add(("四行", () => Col(Eq(4), L(0), L(1), L(2), L(3))));
+            list.Add(("2×2", () => Col(Eq(2), Row(Eq(2), L(0), L(1)), Row(Eq(2), L(2), L(3))), false));
+            list.Add(("左1右3", () => Row(Eq(2), L(0), Col(Eq(3), L(1), L(2), L(3))), false));
+            list.Add(("左3右1", () => Row(Eq(2), Col(Eq(3), L(0), L(1), L(2)), L(3)), false));
+            list.Add(("上1下3", () => Col(Eq(2), L(0), Row(Eq(3), L(1), L(2), L(3))), false));
+            list.Add(("上3下1", () => Col(Eq(2), Row(Eq(3), L(0), L(1), L(2)), L(3)), false));
+            list.Add(("四列", () => Row(Eq(4), L(0), L(1), L(2), L(3)), false));
+            list.Add(("四行", () => Col(Eq(4), L(0), L(1), L(2), L(3)), false));
+            list.Add(("1-3", () => Master(4), true));   // 1.4: 1 主 + 3 小（主 70% 在左，右侧 30% 竖条竖排 3 小）
         }
         else
         {
             // 1.1: 网格按屏幕比例自适应行列（15 窗 → 5×3 近方形格，不再固定 3 列把 15 窗压成 5 行细条）
             var gd = GridDim(n);
-            list.Add(($"网格 {gd.Cols}×{gd.Rows}", () => Grid(n)));
-            list.Add(("单行", () => Row(Eq(n), Leaves(n))));
-            list.Add(("单列", () => Col(Eq(n), Leaves(n))));
+            list.Add(($"网格 {gd.Cols}×{gd.Rows}", () => Grid(n), false));
+            list.Add(("单行", () => Row(Eq(n), Leaves(n)), false));
+            list.Add(("单列", () => Col(Eq(n), Leaves(n)), false));
+            list.Add(($"1-{n - 1}", () => Master(n), true));   // 1.4: 1 主 + (n-1) 小
         }
         return list;
     }
+
+    /// <summary>1.4: 「1-N 主窗布局」在 Styles.For(n) 里的下标；n &lt; 2 返回 -1。（结果缓存，BuildChips 每次要查 14 个）</summary>
+    private static readonly Dictionary<int, int> _masterIdx = new();
+    public static int MasterIndex(int n)
+    {
+        if (n < 2) return -1;
+        if (_masterIdx.TryGetValue(n, out var cached)) return cached;
+        var l = For(n);
+        int r = -1;
+        for (int i = 0; i < l.Count; i++) if (l[i].Master) { r = i; break; }
+        _masterIdx[n] = r;
+        return r;
+    }
+
+    // 1.4: 1-N 主窗布局：1 号主窗（先选 / 左键点的主窗）占 70%，其余 N = n-1 个小窗在剩下 30% 的竖条里排成小网格。
+    //      小网格列×行按「竖条宽高比 0.502 + 近横向格子 1.2 + 少空位」自适应：
+    //      N=1..4 → 1 列竖排（708×1410 / 705 / 470 / 352）；N=5..8 → 2 列（N=5 是 2+2+1 行）；N=9..14 → 2 列 5~7 行。
+    private const double MasterStripAspect = 0.3 * (2360.0 / 1410.0);
+    private const double MasterWasteWeight = 0.9;
+
+    internal static (int Cols, int Rows) SmallGridDim(int n)
+    {
+        int bestC = 1, bestR = Math.Max(1, n);
+        double best = double.MaxValue;
+        for (int r = 1; r <= n; r++)
+        {
+            int c = (n + r - 1) / r;
+            double cellAspect = MasterStripAspect * r / c;
+            double waste = (double)(r * c - n) / n;
+            double score = Math.Abs(Math.Log(cellAspect / GridTargetCellAspect)) + MasterWasteWeight * waste;
+            if (score < best - 1e-9) { best = score; bestR = r; bestC = c; }
+        }
+        return (bestC, bestR);
+    }
+
+    private static SplitNode SmallGrid(int n)
+    {
+        int rows = SmallGridDim(n).Rows;
+        if (rows <= 1)
+        {
+            var one = new object[n];
+            for (int i = 0; i < n; i++) one[i] = L(i + 1);
+            return Row(Eq(n), one);
+        }
+        int baseCount = n / rows, extra = n % rows;
+        var rowNodes = new List<object>();
+        int idx = 1;
+        for (int r = 0; r < rows; r++)
+        {
+            int cnt = baseCount + (r < extra ? 1 : 0);
+            var kids = new object[cnt];
+            for (int c = 0; c < cnt; c++) kids[c] = L(idx++);
+            rowNodes.Add(Row(Eq(cnt), kids));
+        }
+        return Col(Eq(rows), rowNodes.ToArray());
+    }
+
+    private static SplitNode Master(int n) => Row(new[] { 0.7, 0.3 }, L(0), SmallGrid(n - 1));
 
     // 1.1: 网格行列自适应 —— 工作区约 2320×1410（16:9），目标让每格接近 GridTargetCellAspect 的横向矩形（又不至于太扁）。
     private const double GridAspect = 2320.0 / 1410.0;
@@ -1691,6 +1759,7 @@ public sealed class SidebarForm : Form
     private Rectangle _headerRect;
     private Rectangle _closeRect, _themeBtn;   // 1.0: 分页按钮已去掉，换成「主题切换」按钮
     private Rectangle _styleLabelRect;
+    private Rectangle _styleSub1Rect, _styleSub2Rect;   // 1.4: 「1 主窗 + N 小窗」「其他布局」两个分组小标题
     private Rectangle _hintRect;
     // 1.0: deck 固定单列 —— 候选窗口按 _cellRects（每个格子只显示缩略图，不显示名字）
     private readonly List<Rectangle> _cellRects = new();
@@ -1710,7 +1779,8 @@ public sealed class SidebarForm : Form
     private DateTime _statusUntil = DateTime.MinValue;
 
     // layout styles / resizable splits
-    private sealed class ChipInfo { public Rectangle Rect; public int Kind; public int Index; public string Text = ""; }
+    // 1.4: 快速排版 chips 常显：Enabled=false 的灰掉（不可点，点了只在状态栏提示还差几个窗口）
+    private sealed class ChipInfo { public Rectangle Rect; public int Kind; public int Index; public string Text = ""; public bool Enabled = true; public int Need = 2; }
     private readonly List<ChipInfo> _chips = new();
     private readonly Dictionary<int, int> _styleByN = new();
     private SplitNode _tree;
@@ -1975,7 +2045,7 @@ public sealed class SidebarForm : Form
             _trayReset = new ToolStripMenuItem("重置窗口比例", null, (_, _) => ResetProportions());
             _trayClear = new ToolStripMenuItem("清空并排（还原窗口）", null, (_, _) => ClearAllTiled());
             var exit = new ToolStripMenuItem("退出 TileDeck", null, (_, _) => Close());
-            _trayMenu.Items.Add(new ToolStripMenuItem("TileDeck 1.3.1") { Enabled = false });
+            _trayMenu.Items.Add(new ToolStripMenuItem("TileDeck 1.4.0") { Enabled = false });
             _trayMenu.Items.Add(new ToolStripSeparator());
             _trayMenu.Items.Add(_trayThemeLight);
             _trayMenu.Items.Add(_trayThemeDark);
@@ -2203,6 +2273,8 @@ public sealed class SidebarForm : Form
 
         _chips.Clear();
         _styleLabelRect = Rectangle.Empty;
+        _styleSub1Rect = Rectangle.Empty;
+        _styleSub2Rect = Rectangle.Empty;
         int chipsH = BuildChips(0, w, S);
         int chipsTop = statusTop - S(8) - chipsH;
         if (chipsH > 0) BuildChips(chipsTop, w, S);
@@ -2239,35 +2311,63 @@ public sealed class SidebarForm : Form
         _hintRect = Rectangle.Empty;   // 1.0: 去掉长段提示文字，侧栏保持简洁
     }
 
-    /// <summary>按宽度流式排 chips（布局风格 + 重置比例），返回排完后的底部 y。yStart 传 0 可用来量高度。
-    /// 1.1: 「显示放大」档位 chips 已移除。</summary>
+    /// <summary>1.4: 快速排版 chips 一直显示（0/1 个窗口也显示），不可用的灰掉（Enabled=false）而不是隐藏。
+    /// 第一组「1 主窗 + N 小窗」= 1-1 … 1-14（1-N 主窗布局，仅当并排数 = N+1 时可用）；
+    /// 第二组「其他布局」= 当前并排数的其余风格（并排 &lt; 2 时展示 2 窗的「上下」灰着），外加「↺ 重置比例」。
+    /// 按宽度流式排，返回排完后的底部 y；yStart 传 0 可用来量高度。</summary>
+    private const int MasterMaxN = 14;   // 1-1 … 1-14 → 覆盖 2 … 15 个窗口（更多窗口时按 _tiled.Count-1 动态加长）
+
     private int BuildChips(int yStart, int w, Func<int, int> S)
     {
         _chips.Clear();
         _styleLabelRect = Rectangle.Empty;
+        _styleSub1Rect = Rectangle.Empty;
+        _styleSub2Rect = Rectangle.Empty;
         int n = _tiled.Count;
         int chipH = S(28);
         int cx = _pad, cy = yStart, right = w - _pad;
 
-        void AddChip(int kind, int index, string text)
+        void AddChip(int kind, int index, string text, bool enabled, int need, bool compact = false)
         {
-            int cw = TextRenderer.MeasureText(text, _fontLabel).Width + S(20);
-            cw = Math.Max(S(44), Math.Min(cw, w - 2 * _pad));
+            int padX = compact ? S(10) : S(20);
+            int minW = compact ? S(36) : S(44);
+            int gapX = compact ? S(4) : S(6);
+            int cw = TextRenderer.MeasureText(text, _fontLabel).Width + padX;
+            cw = Math.Max(minW, Math.Min(cw, w - 2 * _pad));
             if (cx > _pad && cx + cw > right) { cx = _pad; cy += chipH + S(6); }
-            _chips.Add(new ChipInfo { Rect = new Rectangle(cx, cy, cw, chipH), Kind = kind, Index = index, Text = text });
-            cx += cw + S(6);
+            _chips.Add(new ChipInfo { Rect = new Rectangle(cx, cy, cw, chipH), Kind = kind, Index = index, Text = text, Enabled = enabled, Need = need });
+            cx += cw + gapX;
         }
 
-        if (n >= 2)
+        _styleLabelRect = new Rectangle(_pad, cy, w - 2 * _pad, S(22));
+        cy = _styleLabelRect.Bottom + S(1);
+
+        // 第一组：1 主窗 + N 小窗（1-1 … 1-N）
+        _styleSub1Rect = new Rectangle(_pad, cy, w - 2 * _pad, S(20));
+        cy = _styleSub1Rect.Bottom + S(2);
+        cx = _pad;
+        int maxN = Math.Max(MasterMaxN, n - 1);
+        for (int N = 1; N <= maxN; N++)
         {
-            _styleLabelRect = new Rectangle(_pad, cy, w - 2 * _pad, S(22));
-            cy = _styleLabelRect.Bottom + S(4);
-            var styles = Styles.For(n);
-            cx = _pad;
-            for (int i = 0; i < styles.Count; i++) AddChip(0, i, styles[i].Name);
-            AddChip(1, 0, "↺ 重置比例");
-            cy += chipH + S(10);
+            int idx = Styles.MasterIndex(N + 1);
+            AddChip(0, idx, "1-" + N, n == N + 1 && idx >= 0, N + 1, compact: true);
         }
+        cy += chipH + S(8);
+
+        // 第二组：其他布局（当前并排数的其它风格；并排 < 2 时展示 2 窗的非主窗风格，灰着）
+        _styleSub2Rect = new Rectangle(_pad, cy, w - 2 * _pad, S(20));
+        cy = _styleSub2Rect.Bottom + S(2);
+        cx = _pad;
+        int m = n >= 2 ? n : 2;
+        var styles = Styles.For(m);
+        int master = Styles.MasterIndex(m);
+        for (int i = 0; i < styles.Count; i++)
+        {
+            if (i == master) continue;   // 1-N 主窗布局已在上面的 1-x 组
+            AddChip(0, i, styles[i].Name, n >= 2, 2);
+        }
+        AddChip(1, 0, "↺ 重置比例", n >= 2, 2);
+        cy += chipH + S(10);
         return Math.Max(0, cy - yStart);
     }
 
@@ -3347,6 +3447,16 @@ public sealed class SidebarForm : Form
             foreach (var c in _chips)
             {
                 if (!c.Rect.Contains(e.Location)) continue;
+                if (!c.Enabled)
+                {
+                    // 1.4: 灰掉的 quick-layout chip：不切换布局，只在状态栏提示还差几个窗口
+                    int cur = _tiled.Count;
+                    LogLine($"chip disabled kind={c.Kind} idx={c.Index} text=[{c.Text}] n={cur} need={c.Need}");
+                    SetStatus($"「{c.Text}」需要并排 {c.Need} 个窗口（当前 {cur} 个）");
+                    LogStateQuiet();
+                    Invalidate();
+                    return;
+                }
                 if (c.Kind == 1) ResetProportions();
                 else SelectStyle(c.Index);
                 return;
@@ -3530,25 +3640,46 @@ public sealed class SidebarForm : Form
             }
         }
 
-        // layout style chips（1.1: 显示放大 chips 已移除）
+        // 1.4: 快速排版 chips 一直显示（不可用的灰掉）：并排布局标题 + 两组小标题 + chips
         if (_chips.Count > 0)
         {
-            int active = _styleByN.TryGetValue(_tiled.Count, out var ai) ? ai : 0;
+            int tiledN = _tiled.Count;
+            int active = tiledN >= 2 && _styleByN.TryGetValue(tiledN, out var ai) ? ai : -1;
             if (!_styleLabelRect.IsEmpty)
-                TextRenderer.DrawText(g, $"并排布局 · {_tiled.Count} 个窗口", _fontSmall, _styleLabelRect, SubText,
+                TextRenderer.DrawText(g, $"并排布局 · {tiledN} 个窗口", _fontSmall, _styleLabelRect, SubText,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            if (!_styleSub1Rect.IsEmpty)
+                TextRenderer.DrawText(g, "1 主窗 + N 小窗", _fontSmall, _styleSub1Rect, SubText,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            if (!_styleSub2Rect.IsEmpty)
+                TextRenderer.DrawText(g, "其他布局", _fontSmall, _styleSub2Rect, SubText,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
             foreach (var c in _chips)
             {
-                bool on = c.Kind == 0 && c.Index == active;
+                bool on = c.Enabled && c.Kind == 0 && c.Index == active;
+                Color fillC, borderC, textC;
+                if (!c.Enabled)
+                {
+                    fillC = Th.ChipOffBg; borderC = Th.ChipOffBorder; textC = Th.ChipOffText;
+                }
+                else if (on)
+                {
+                    fillC = Th.ChipOnBg; borderC = Th.ChipOnBorder; textC = Th.ChipOnText;
+                }
+                else
+                {
+                    fillC = GC(Th.ChipBg, 150);
+                    borderC = Th.IsLight ? Th.ChipBorder : Color.FromArgb(60, 63, 75);
+                    textC = c.Kind == 0 ? TextColor : SubText;
+                }
                 using (var path = RoundRect(c.Rect, 6 * _s))
                 {
-                    using (var fill = new SolidBrush(on ? Th.ChipOnBg : GC(Th.ChipBg, 150)))
+                    using (var fill = new SolidBrush(fillC))
                         g.FillPath(fill, path);
-                    using var pen = new Pen(on ? Th.ChipOnBorder : (Th.IsLight ? Th.ChipBorder : Color.FromArgb(60, 63, 75)), on ? 1.6f : 1f);
+                    using var pen = new Pen(borderC, on ? 1.6f : 1f);
                     g.DrawPath(pen, path);
                 }
-                TextRenderer.DrawText(g, c.Text, _fontLabel, c.Rect,
-                    on ? Th.ChipOnText : (c.Kind == 0 ? TextColor : SubText),
+                TextRenderer.DrawText(g, c.Text, _fontLabel, c.Rect, textC,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
             }
         }
@@ -3678,6 +3809,9 @@ public sealed class SidebarForm : Form
             }
             foreach (var c in _chips)
                 sb.AppendLine($"chip={c.Kind}:{c.Index}:{c.Rect.X + c.Rect.Width / 2},{c.Rect.Y + c.Rect.Height / 2}:{c.Text}");
+            // 1.4: 灰掉的（不可用）chips：chipoff=Kind:Index:Text（与 chip= 一一对应，chip= 行保持旧格式不变）
+            foreach (var c in _chips)
+                if (!c.Enabled) sb.AppendLine($"chipoff={c.Kind}:{c.Index}:{c.Text}");
             // 1.3: 真实桌面网格分类排序状态（1.3 起按系统图标网格排、两阶段搬运）
             //   desksort=1|总数|可用网格列x行|格宽x格高|网格起点X,起点Y|autoWasOn|gridSnap|fits   或   desksort=0|disabled  或  desksort=-1|错误
             //   deskgroupK=类型|数量|块列x块行|块起列,块起行
