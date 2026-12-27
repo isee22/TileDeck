@@ -2069,7 +2069,7 @@ public sealed class SidebarForm : Form
             _trayReset = new ToolStripMenuItem("重置窗口比例", null, (_, _) => ResetProportions());
             _trayClear = new ToolStripMenuItem("清空并排（还原窗口）", null, (_, _) => ClearAllTiled());
             var exit = new ToolStripMenuItem("退出 TileDeck", null, (_, _) => Close());
-            _trayMenu.Items.Add(new ToolStripMenuItem("TileDeck 1.5.0") { Enabled = false });
+            _trayMenu.Items.Add(new ToolStripMenuItem("TileDeck 1.6.0") { Enabled = false });
             _trayMenu.Items.Add(new ToolStripSeparator());
             _trayMenu.Items.Add(_trayThemeLight);
             _trayMenu.Items.Add(_trayThemeDark);
@@ -2337,12 +2337,10 @@ public sealed class SidebarForm : Form
     }
 
     /// <summary>1.4/1.5: 快速排版 chips 一直显示（0/1 个窗口也显示），不可用的灰掉（Enabled=false）而不是隐藏。
-    /// 第一组「1 主窗 + N 小窗」= 1-1 … 1-14（仅当并排数 = N+1 时可用；点它按该窗数记住的方向，默认主左）；
+    /// 第一组「1 主窗 + N 小窗」= 只有一个 chip「1-N」：1 号主窗 + 其余并排窗全部做小窗（N = 并排数 − 1），方向用该窗数记住的（默认主左），需要 ≥2 个并排窗口；
     /// 第二行「主窗位置」= 主左/主右/主上/主下 四个方向变体（Kind=2，Index=方向号，需要 ≥2 个并排窗口）；
     /// 第三组「其他布局」= 当前并排数剩下的非主窗风格（2 窗已没有其他布局 → 该组连同小标题一起不出现；并排 &lt; 2 时展示 3 窗的「三列」灰着），外加「↺ 重置比例」。
     /// 按宽度流式排，返回排完后的底部 y；yStart 传 0 可用来量高度。</summary>
-    private const int MasterMaxN = 14;   // 1-1 … 1-14 → 覆盖 2 … 15 个窗口（更多窗口时按 _tiled.Count-1 动态加长）
-
     private int BuildChips(int yStart, int w, Func<int, int> S)
     {
         _chips.Clear();
@@ -2369,16 +2367,11 @@ public sealed class SidebarForm : Form
         _styleLabelRect = new Rectangle(_pad, cy, w - 2 * _pad, S(22));
         cy = _styleLabelRect.Bottom + S(1);
 
-        // 第一组：1 主窗 + N 小窗（1-1 … 1-N）—— Index = 该窗数记住方向对应风格的风格下标（1-N 系列下标 = 方向号）
+        // 第一组：1-N（1.6：合并成一个 chip「1-N」= 1 号主窗 + 其余所有并排窗做小窗，方向由「主窗位置」决定；并排 ≥ 2 才可用）
         _styleSub1Rect = new Rectangle(_pad, cy, w - 2 * _pad, S(20));
         cy = _styleSub1Rect.Bottom + S(2);
         cx = _pad;
-        int maxN = Math.Max(MasterMaxN, n - 1);
-        for (int N = 1; N <= maxN; N++)
-        {
-            int idx = Styles.MasterIndex(N + 1, MasterDirFor(N + 1));
-            AddChip(0, idx, "1-" + N, n == N + 1 && idx >= 0, N + 1, compact: true);
-        }
+        AddChip(0, Styles.MasterIndex(Math.Max(2, n), MasterDirFor(n)), "1-N", n >= 2, 2, compact: true);
         cy += chipH + S(6);
 
         // 第二行：主窗位置（1-N 的 4 个方向变体，Kind=2）
