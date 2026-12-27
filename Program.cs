@@ -501,76 +501,87 @@ internal static class Styles
         return a;
     }
 
-    // 1.4: 每个 Styles.For(n) 列表里有一个 Master=true 的风格 =「1-N 主窗布局」（1 号主窗 70% + N=n-1 个小窗在右侧 30% 竖条里排小网格）。
-    //      n=2 复用「左右」(1-1)、n=3 复用「左1右2」(1-2)；n>=4 用 70/30 的 Master(n)（4 窗时是「1-3」，追加在列表末尾，不打乱旧下标）。
-    public static List<(string Name, Func<SplitNode> Build, bool Master)> For(int n)
+    // 1.5: 「1-N 主窗布局」（1 号主窗占 70% + N=n-1 个小窗在剩余 30% 的条带里排小网格）有 4 个方向：
+    //      MasterDir: -1 = 非主窗布局；0=主左 1=主右 2=主上 3=主下。每个 Styles.For(n) 列表前 4 个就是这 4 个方向（下标 = 方向号）。
+    //      原来的 1 主多小旧布局全部并入 4 个方向变体（不再单独存在）：上下/上1下2→主上；左2右1→主右；三行/四行/单列→主上；
+    //      左1右3/上1下3（旧 50/50）也由 70/30 的 1-3 主右 / 主上 代替。只保留纯均分/网格/列类：三列(n=3)、2×2、四列(n=4)、网格 C×R、单行(n≥5)。
+    public const int DirLeft = 0, DirRight = 1, DirTop = 2, DirBottom = 3;
+    public static readonly string[] MasterDirNames = { "主左", "主右", "主上", "主下" };
+
+    public static List<(string Name, Func<SplitNode> Build, int MasterDir)> For(int n)
     {
-        var list = new List<(string, Func<SplitNode>, bool)>();
-        if (n == 2)
+        var list = new List<(string, Func<SplitNode>, int)>();
+        if (n < 2) return list;
+        for (int d = 0; d < 4; d++)
         {
-            // 0.8: 左右 / 上下分割也按主次 —— 1 号（先选的主窗）占 70%，2 号（后加的）占 30%
-            list.Add(("左右", () => Row(new[] { 0.7, 0.3 }, L(0), L(1)), true));    // = 1-1（1 主 + 1 小）
-            list.Add(("上下", () => Col(new[] { 0.7, 0.3 }, L(0), L(1)), false));
+            int dir = d;
+            list.Add(($"1-{n - 1} {MasterDirNames[d]}", () => Master(n, dir), dir));
         }
-        else if (n == 3)
+        if (n == 3)
         {
-            // 0.7: 3 窗不再平分 —— 主窗(1)占 70%，另外两格各占剩余 30% 的一半（各 15% 面积）
-            list.Add(("左1右2", () => Row(new[] { 0.7, 0.3 }, L(0), Col(Eq(2), L(1), L(2))), true));   // = 1-2（主左）
-            list.Add(("上1下2", () => Col(new[] { 0.7, 0.3 }, L(0), Row(Eq(2), L(1), L(2))), false));
-            list.Add(("左2右1", () => Row(new[] { 0.3, 0.7 }, Col(Eq(2), L(0), L(1)), L(2)), false));
-            list.Add(("三列", () => Row(new[] { 0.7, 0.15, 0.15 }, L(0), L(1), L(2)), false));
-            list.Add(("三行", () => Col(new[] { 0.7, 0.15, 0.15 }, L(0), L(1), L(2)), false));
+            list.Add(("三列", () => Row(new[] { 0.7, 0.15, 0.15 }, L(0), L(1), L(2)), -1));
         }
         else if (n == 4)
         {
-            list.Add(("2×2", () => Col(Eq(2), Row(Eq(2), L(0), L(1)), Row(Eq(2), L(2), L(3))), false));
-            list.Add(("左1右3", () => Row(Eq(2), L(0), Col(Eq(3), L(1), L(2), L(3))), false));
-            list.Add(("左3右1", () => Row(Eq(2), Col(Eq(3), L(0), L(1), L(2)), L(3)), false));
-            list.Add(("上1下3", () => Col(Eq(2), L(0), Row(Eq(3), L(1), L(2), L(3))), false));
-            list.Add(("上3下1", () => Col(Eq(2), Row(Eq(3), L(0), L(1), L(2)), L(3)), false));
-            list.Add(("四列", () => Row(Eq(4), L(0), L(1), L(2), L(3)), false));
-            list.Add(("四行", () => Col(Eq(4), L(0), L(1), L(2), L(3)), false));
-            list.Add(("1-3", () => Master(4), true));   // 1.4: 1 主 + 3 小（主 70% 在左，右侧 30% 竖条竖排 3 小）
+            list.Add(("2×2", () => Col(Eq(2), Row(Eq(2), L(0), L(1)), Row(Eq(2), L(2), L(3))), -1));
+            list.Add(("四列", () => Row(Eq(4), L(0), L(1), L(2), L(3)), -1));
         }
-        else
+        else if (n >= 5)
         {
             // 1.1: 网格按屏幕比例自适应行列（15 窗 → 5×3 近方形格，不再固定 3 列把 15 窗压成 5 行细条）
             var gd = GridDim(n);
-            list.Add(($"网格 {gd.Cols}×{gd.Rows}", () => Grid(n), false));
-            list.Add(("单行", () => Row(Eq(n), Leaves(n)), false));
-            list.Add(("单列", () => Col(Eq(n), Leaves(n)), false));
-            list.Add(($"1-{n - 1}", () => Master(n), true));   // 1.4: 1 主 + (n-1) 小
+            list.Add(($"网格 {gd.Cols}×{gd.Rows}", () => Grid(n), -1));
+            list.Add(("单行", () => Row(Eq(n), Leaves(n)), -1));
         }
         return list;
     }
 
-    /// <summary>1.4: 「1-N 主窗布局」在 Styles.For(n) 里的下标；n &lt; 2 返回 -1。（结果缓存，BuildChips 每次要查 14 个）</summary>
-    private static readonly Dictionary<int, int> _masterIdx = new();
-    public static int MasterIndex(int n)
+    /// <summary>1.5: 每个窗数的默认风格下标（新进窗数时用）：2/3 窗 = 0（1-1 主左 / 1-2 主左）；4 窗 = 2×2；5+ 窗 = 网格 C×R。</summary>
+    public static int DefaultIndex(int n)
     {
-        if (n < 2) return -1;
-        if (_masterIdx.TryGetValue(n, out var cached)) return cached;
+        if (n < 2) return 0;
+        if (n <= 3) return 0;
         var l = For(n);
-        int r = -1;
-        for (int i = 0; i < l.Count; i++) if (l[i].Master) { r = i; break; }
-        _masterIdx[n] = r;
-        return r;
+        string want = n == 4 ? "2×2" : "网格 ";
+        for (int i = 0; i < l.Count; i++) if (l[i].Name == want || (want.EndsWith(" ") && l[i].Name.StartsWith(want))) return i;
+        return 0;
     }
 
-    // 1.4: 1-N 主窗布局：1 号主窗（先选 / 左键点的主窗）占 70%，其余 N = n-1 个小窗在剩下 30% 的竖条里排成小网格。
-    //      小网格列×行按「竖条宽高比 0.502 + 近横向格子 1.2 + 少空位」自适应：
-    //      N=1..4 → 1 列竖排（708×1410 / 705 / 470 / 352）；N=5..8 → 2 列（N=5 是 2+2+1 行）；N=9..14 → 2 列 5~7 行。
-    private const double MasterStripAspect = 0.3 * (2360.0 / 1410.0);
+    /// <summary>1.5: 方向为 dir（0 主左 / 1 主右 / 2 主上 / 3 主下）的 1-N 主窗风格在 Styles.For(n) 里的下标；n &lt; 2 返回 -1。</summary>
+    public static int MasterIndex(int n, int dir = 0)
+    {
+        if (n < 2) return -1;
+        var l = For(n);
+        for (int i = 0; i < l.Count; i++) if (l[i].MasterDir == dir) return i;
+        return -1;
+    }
+
+    /// <summary>1.5: 风格的 MasterDir（-1 = 非主窗布局）；越界返回 -1。</summary>
+    public static int MasterDirOf(int n, int styleIndex)
+    {
+        if (n < 2) return -1;
+        var l = For(n);
+        if (styleIndex < 0 || styleIndex >= l.Count) return -1;
+        return l[styleIndex].MasterDir;
+    }
+
+    // 1.4/1.5: 1-N 主窗布局的小网格：主左/主右时在 30% 竖条里（条带宽高比 0.502）；主上/主下时在 30% 横条里（条带宽高比 5.579：2360×423）。
+    //      列×行按「条带宽高比 + 近横向格子 1.2 + 少空位」自适应：
+    //      竖条：N=1..4 → 1 列竖排（708×1410/705/470/352）；N=5..8 → 2 列（1-5 是 2+2+1 行）；N=9..14 → 2 列 5~7 行。
+    //      横条：N=1..9 → 1 行横排（N 个等高 423 的格子）；N=10..14 → 2 行（10: 5+5，11: 6+5，12: 6+6，13: 7+6，14: 7+7）。
+    private const double StripVertAspect = 0.3 * (2360.0 / 1410.0);
+    private const double StripHorizAspect = 2360.0 / (0.3 * 1410.0);
     private const double MasterWasteWeight = 0.9;
 
-    internal static (int Cols, int Rows) SmallGridDim(int n)
+    internal static (int Cols, int Rows) SmallGridDim(int n, bool vertical = true)
     {
+        double stripAspect = vertical ? StripVertAspect : StripHorizAspect;
         int bestC = 1, bestR = Math.Max(1, n);
         double best = double.MaxValue;
         for (int r = 1; r <= n; r++)
         {
             int c = (n + r - 1) / r;
-            double cellAspect = MasterStripAspect * r / c;
+            double cellAspect = stripAspect * r / c;
             double waste = (double)(r * c - n) / n;
             double score = Math.Abs(Math.Log(cellAspect / GridTargetCellAspect)) + MasterWasteWeight * waste;
             if (score < best - 1e-9) { best = score; bestR = r; bestC = c; }
@@ -578,9 +589,9 @@ internal static class Styles
         return (bestC, bestR);
     }
 
-    private static SplitNode SmallGrid(int n)
+    private static SplitNode SmallGrid(int n, bool vertical)
     {
-        int rows = SmallGridDim(n).Rows;
+        int rows = SmallGridDim(n, vertical).Rows;
         if (rows <= 1)
         {
             var one = new object[n];
@@ -600,7 +611,18 @@ internal static class Styles
         return Col(Eq(rows), rowNodes.ToArray());
     }
 
-    private static SplitNode Master(int n) => Row(new[] { 0.7, 0.3 }, L(0), SmallGrid(n - 1));
+    // 1.5: 1 号主窗（tiled[0]）占 70%：主左 = 左上主窗 + 右侧竖条小网格；主右 = 左侧竖条 + 右主窗；
+    //     主上 = 上主窗 + 下方横条小网格；主下 = 上方横条 + 下主窗。小窗叶子按 1..n-1 顺序填。
+    private static SplitNode Master(int n, int dir)
+    {
+        switch (dir)
+        {
+            case DirRight: return Row(new[] { 0.3, 0.7 }, SmallGrid(n - 1, true), L(0));
+            case DirTop: return Col(new[] { 0.7, 0.3 }, L(0), SmallGrid(n - 1, false));
+            case DirBottom: return Col(new[] { 0.3, 0.7 }, SmallGrid(n - 1, false), L(0));
+            default: return Row(new[] { 0.7, 0.3 }, L(0), SmallGrid(n - 1, true));
+        }
+    }
 
     // 1.1: 网格行列自适应 —— 工作区约 2320×1410（16:9），目标让每格接近 GridTargetCellAspect 的横向矩形（又不至于太扁）。
     private const double GridAspect = 2320.0 / 1410.0;
@@ -1759,7 +1781,9 @@ public sealed class SidebarForm : Form
     private Rectangle _headerRect;
     private Rectangle _closeRect, _themeBtn;   // 1.0: 分页按钮已去掉，换成「主题切换」按钮
     private Rectangle _styleLabelRect;
-    private Rectangle _styleSub1Rect, _styleSub2Rect;   // 1.4: 「1 主窗 + N 小窗」「其他布局」两个分组小标题
+    private Rectangle _styleSub1Rect, _styleDirRect, _styleSub2Rect;   // 1.4/1.5: 「1 主窗 + N 小窗」「主窗位置」「其他布局」分组小标题
+    private readonly Dictionary<int, int> _masterDir = new();          // 1.5: 每个窗数上次用的 1-N 主窗方向（0 主左 1 主右 2 主上 3 主下）
+    private int MasterDirFor(int n) => n >= 2 && _masterDir.TryGetValue(n, out var d) ? d : Styles.DirLeft;
     private Rectangle _hintRect;
     // 1.0: deck 固定单列 —— 候选窗口按 _cellRects（每个格子只显示缩略图，不显示名字）
     private readonly List<Rectangle> _cellRects = new();
@@ -2045,7 +2069,7 @@ public sealed class SidebarForm : Form
             _trayReset = new ToolStripMenuItem("重置窗口比例", null, (_, _) => ResetProportions());
             _trayClear = new ToolStripMenuItem("清空并排（还原窗口）", null, (_, _) => ClearAllTiled());
             var exit = new ToolStripMenuItem("退出 TileDeck", null, (_, _) => Close());
-            _trayMenu.Items.Add(new ToolStripMenuItem("TileDeck 1.4.0") { Enabled = false });
+            _trayMenu.Items.Add(new ToolStripMenuItem("TileDeck 1.5.0") { Enabled = false });
             _trayMenu.Items.Add(new ToolStripSeparator());
             _trayMenu.Items.Add(_trayThemeLight);
             _trayMenu.Items.Add(_trayThemeDark);
@@ -2274,6 +2298,7 @@ public sealed class SidebarForm : Form
         _chips.Clear();
         _styleLabelRect = Rectangle.Empty;
         _styleSub1Rect = Rectangle.Empty;
+        _styleDirRect = Rectangle.Empty;
         _styleSub2Rect = Rectangle.Empty;
         int chipsH = BuildChips(0, w, S);
         int chipsTop = statusTop - S(8) - chipsH;
@@ -2311,9 +2336,10 @@ public sealed class SidebarForm : Form
         _hintRect = Rectangle.Empty;   // 1.0: 去掉长段提示文字，侧栏保持简洁
     }
 
-    /// <summary>1.4: 快速排版 chips 一直显示（0/1 个窗口也显示），不可用的灰掉（Enabled=false）而不是隐藏。
-    /// 第一组「1 主窗 + N 小窗」= 1-1 … 1-14（1-N 主窗布局，仅当并排数 = N+1 时可用）；
-    /// 第二组「其他布局」= 当前并排数的其余风格（并排 &lt; 2 时展示 2 窗的「上下」灰着），外加「↺ 重置比例」。
+    /// <summary>1.4/1.5: 快速排版 chips 一直显示（0/1 个窗口也显示），不可用的灰掉（Enabled=false）而不是隐藏。
+    /// 第一组「1 主窗 + N 小窗」= 1-1 … 1-14（仅当并排数 = N+1 时可用；点它按该窗数记住的方向，默认主左）；
+    /// 第二行「主窗位置」= 主左/主右/主上/主下 四个方向变体（Kind=2，Index=方向号，需要 ≥2 个并排窗口）；
+    /// 第三组「其他布局」= 当前并排数剩下的非主窗风格（2 窗已没有其他布局 → 该组连同小标题一起不出现；并排 &lt; 2 时展示 3 窗的「三列」灰着），外加「↺ 重置比例」。
     /// 按宽度流式排，返回排完后的底部 y；yStart 传 0 可用来量高度。</summary>
     private const int MasterMaxN = 14;   // 1-1 … 1-14 → 覆盖 2 … 15 个窗口（更多窗口时按 _tiled.Count-1 动态加长）
 
@@ -2322,6 +2348,7 @@ public sealed class SidebarForm : Form
         _chips.Clear();
         _styleLabelRect = Rectangle.Empty;
         _styleSub1Rect = Rectangle.Empty;
+        _styleDirRect = Rectangle.Empty;
         _styleSub2Rect = Rectangle.Empty;
         int n = _tiled.Count;
         int chipH = S(28);
@@ -2342,29 +2369,41 @@ public sealed class SidebarForm : Form
         _styleLabelRect = new Rectangle(_pad, cy, w - 2 * _pad, S(22));
         cy = _styleLabelRect.Bottom + S(1);
 
-        // 第一组：1 主窗 + N 小窗（1-1 … 1-N）
+        // 第一组：1 主窗 + N 小窗（1-1 … 1-N）—— Index = 该窗数记住方向对应风格的风格下标（1-N 系列下标 = 方向号）
         _styleSub1Rect = new Rectangle(_pad, cy, w - 2 * _pad, S(20));
         cy = _styleSub1Rect.Bottom + S(2);
         cx = _pad;
         int maxN = Math.Max(MasterMaxN, n - 1);
         for (int N = 1; N <= maxN; N++)
         {
-            int idx = Styles.MasterIndex(N + 1);
+            int idx = Styles.MasterIndex(N + 1, MasterDirFor(N + 1));
             AddChip(0, idx, "1-" + N, n == N + 1 && idx >= 0, N + 1, compact: true);
         }
-        cy += chipH + S(8);
+        cy += chipH + S(6);
 
-        // 第二组：其他布局（当前并排数的其它风格；并排 < 2 时展示 2 窗的非主窗风格，灰着）
-        _styleSub2Rect = new Rectangle(_pad, cy, w - 2 * _pad, S(20));
-        cy = _styleSub2Rect.Bottom + S(2);
+        // 第二行：主窗位置（1-N 的 4 个方向变体，Kind=2）
+        _styleDirRect = new Rectangle(_pad, cy, w - 2 * _pad, S(20));
+        cy = _styleDirRect.Bottom + S(2);
         cx = _pad;
-        int m = n >= 2 ? n : 2;
+        for (int dir = 0; dir < Styles.MasterDirNames.Length; dir++)
+            AddChip(2, dir, Styles.MasterDirNames[dir], n >= 2, 2, compact: true);
+        cy += chipH + S(8);
+        cx = _pad;
+
+        // 第三组：其他布局（当前并排数的非主窗风格；并排 < 2 时展示 3 窗的「三列」灰着）
+        int m = n >= 2 ? n : 3;
         var styles = Styles.For(m);
-        int master = Styles.MasterIndex(m);
+        var others = new List<(int Idx, string Name)>();
         for (int i = 0; i < styles.Count; i++)
+            if (styles[i].MasterDir < 0) others.Add((i, styles[i].Name));
+        if (others.Count > 0)
         {
-            if (i == master) continue;   // 1-N 主窗布局已在上面的 1-x 组
-            AddChip(0, i, styles[i].Name, n >= 2, 2);
+            _styleSub2Rect = new Rectangle(_pad, cy, w - 2 * _pad, S(20));
+            cy = _styleSub2Rect.Bottom + S(2);
+            cx = _pad;
+            foreach (var o in others) AddChip(0, o.Idx, o.Name, n >= m, m);
+            cy += chipH + S(6);
+            cx = _pad;
         }
         AddChip(1, 0, "↺ 重置比例", n >= 2, 2);
         cy += chipH + S(10);
@@ -3054,8 +3093,10 @@ public sealed class SidebarForm : Form
     {
         if (_tree != null && _treeCount == n) return;
         var styles = Styles.For(n);
-        int si = _styleByN.TryGetValue(n, out var v) ? Math.Clamp(v, 0, styles.Count - 1) : 0;
+        int si = _styleByN.TryGetValue(n, out var v) ? Math.Clamp(v, 0, styles.Count - 1) : Styles.DefaultIndex(n);
+        si = Math.Clamp(si, 0, styles.Count - 1);
         _styleByN[n] = si;
+        if (styles[si].MasterDir >= 0 && !_masterDir.ContainsKey(n)) _masterDir[n] = styles[si].MasterDir;
         _tree = styles[si].Build();
         _treeCount = n;
     }
@@ -3202,16 +3243,32 @@ public sealed class SidebarForm : Form
         var styles = Styles.For(n);
         index = Math.Clamp(index, 0, styles.Count - 1);
         _styleByN[n] = index;
+        int newDir = styles[index].MasterDir;
+        bool dirChanged = newDir >= 0 && (!_masterDir.TryGetValue(n, out var oldDir) || oldDir != newDir);
+        if (newDir >= 0) _masterDir[n] = newDir;   // 1.5: 记住该窗数上次用的主窗方向
         _tree = styles[index].Build();
         _treeCount = n;
+        // 1.5: 1-x chip 的 Index 跟着记住的方向走（点 1-N 沿用上次方向）→ 方向变了要在 ApplyLayout（写 state）之前重建 chips
+        if (dirChanged) LayoutRects();
         ApplyLayout(false, IntPtr.Zero);
+        if (dirChanged) Invalidate();
+    }
+
+    /// <summary>1.5: 点「主左/主右/主上/主下」方向 chip → 切到当前并排数的 1-(n-1) 对应方向变体。</summary>
+    private void SelectMasterDir(int dir)
+    {
+        int n = _tiled.Count;
+        if (n < 2) return;
+        int idx = Styles.MasterIndex(n, dir);
+        if (idx < 0) return;
+        SelectStyle(idx);
     }
 
     private void ResetProportions()
     {
         int n = _tiled.Count;
         if (n < 2) return;
-        int si = _styleByN.TryGetValue(n, out var v) ? v : 0;
+        int si = _styleByN.TryGetValue(n, out var v) ? v : Styles.DefaultIndex(n);
         SelectStyle(si);
     }
 
@@ -3458,6 +3515,7 @@ public sealed class SidebarForm : Form
                     return;
                 }
                 if (c.Kind == 1) ResetProportions();
+                else if (c.Kind == 2) SelectMasterDir(c.Index);   // 1.5: 主窗方向 chip
                 else SelectStyle(c.Index);
                 return;
             }
@@ -3640,23 +3698,27 @@ public sealed class SidebarForm : Form
             }
         }
 
-        // 1.4: 快速排版 chips 一直显示（不可用的灰掉）：并排布局标题 + 两组小标题 + chips
+        // 1.4/1.5: 快速排版 chips 一直显示（不可用的灰掉）：并排布局标题 + 分组小标题 + chips
         if (_chips.Count > 0)
         {
             int tiledN = _tiled.Count;
             int active = tiledN >= 2 && _styleByN.TryGetValue(tiledN, out var ai) ? ai : -1;
+            int activeDir = active >= 0 ? Styles.MasterDirOf(tiledN, active) : -1;
             if (!_styleLabelRect.IsEmpty)
                 TextRenderer.DrawText(g, $"并排布局 · {tiledN} 个窗口", _fontSmall, _styleLabelRect, SubText,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
             if (!_styleSub1Rect.IsEmpty)
                 TextRenderer.DrawText(g, "1 主窗 + N 小窗", _fontSmall, _styleSub1Rect, SubText,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            if (!_styleDirRect.IsEmpty)
+                TextRenderer.DrawText(g, "主窗位置", _fontSmall, _styleDirRect, SubText,
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
             if (!_styleSub2Rect.IsEmpty)
                 TextRenderer.DrawText(g, "其他布局", _fontSmall, _styleSub2Rect, SubText,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
             foreach (var c in _chips)
             {
-                bool on = c.Enabled && c.Kind == 0 && c.Index == active;
+                bool on = c.Enabled && ((c.Kind == 0 && c.Index == active) || (c.Kind == 2 && c.Index == activeDir));
                 Color fillC, borderC, textC;
                 if (!c.Enabled)
                 {
@@ -3670,7 +3732,7 @@ public sealed class SidebarForm : Form
                 {
                     fillC = GC(Th.ChipBg, 150);
                     borderC = Th.IsLight ? Th.ChipBorder : Color.FromArgb(60, 63, 75);
-                    textC = c.Kind == 0 ? TextColor : SubText;
+                    textC = c.Kind != 1 ? TextColor : SubText;
                 }
                 using (var path = RoundRect(c.Rect, 6 * _s))
                 {
@@ -3798,6 +3860,7 @@ public sealed class SidebarForm : Form
             }
             else sb.AppendLine("backdrop=");
             sb.AppendLine($"layout=n={n} style={styleIdx}");
+            sb.AppendLine("mdir=" + string.Join(",", _masterDir.OrderBy(k => k.Key).Select(k => k.Key + ":" + k.Value)));   // 1.5: 每个窗数记住的主窗方向
             sb.AppendLine("nav=" + Center(Rectangle.Empty) + "|" + Center(Rectangle.Empty) + "|" + Center(_closeRect));
             sb.AppendLine("tiledList=" + string.Join(" || ", _tiled.Select(TitleOf)));
             for (int i = 0; i < _deck.Count; i++)
