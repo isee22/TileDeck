@@ -1325,8 +1325,8 @@ public sealed class SidebarForm : Form
     private bool _deckDrag;
     private int _deckDragStartX, _deckDragStartW;
     private int DeckEdge => Math.Max(4, (int)Math.Round(6 * _s));
-    // 0.8: deck 可拖 150~900；1.0 起固定单列显示（不再有 2 列/翻页阈值）
-    private int DefaultDeckWidth => (int)Math.Round(240 * _s);
+    // 0.8: deck 可拖 150~900；1.0 起固定单列显示（不再有 2 列/翻页阈值）；1.2: 默认宽度 240 → 200
+    private int DefaultDeckWidth => (int)Math.Round(200 * _s);
     private int MinDeckWidth => (int)Math.Round(150 * _s);
     private int MaxDeckWidth
     {
@@ -1384,10 +1384,9 @@ public sealed class SidebarForm : Form
     private readonly List<TileFrame> _frames = new();
     private readonly Dictionary<IntPtr, Size> _minSize = new();
 
-    // 1.1: 小窗口「自由格」—— WantW/H = 用户最后一次在格内调整出的尺寸（初始 = 程序原始尺寸）；
-    //     OffX/OffY = 相对格子左上角的偏移（null = 自动居中）。
-    private const double FreeMaxRatio = 0.8;   // 原始宽高都 ≤ 格子 80% 才算「程序本身不大」
-    private sealed class FreeState { public int WantW, WantH; public int? OffX, OffY; public bool Touched; }   // Touched: 用户亲手拖过/拉过大小 → 永远保持自定义尺寸
+    // 1.2: 格内自定义（"自由格"）—— 默认所有并排窗口都铺满格子；只有用户亲手拖过 / 拉过大小（Touched）才记录：
+    //     WantW/H = 用户最后一次在格内调整出的尺寸，OffX/OffY = 相对格子左上角的偏移。
+    private sealed class FreeState { public int WantW, WantH; public int? OffX, OffY; public bool Touched; }
     private readonly Dictionary<IntPtr, FreeState> _free = new();
     private IntPtr _freeDragH = IntPtr.Zero;
     private System.Windows.Forms.Timer? _dragClampTimer;
@@ -1407,6 +1406,12 @@ public sealed class SidebarForm : Form
     private readonly Dictionary<IntPtr, string> _types = new();
     private IntPtr _moveHook;
     private Native.WinEventProcDelegate _moveHookProc;
+
+    // 1.2: 右下角系统托盘图标（程序菜单）：左键把侧栏激活到前台，右键菜单 = 简单设置（浅色/深色主题、重置窗口比例、清空并排）+ 退出
+    private NotifyIcon? _tray;
+    private ContextMenuStrip? _trayMenu;
+    private Icon? _trayIcon;
+    private ToolStripMenuItem? _trayThemeLight, _trayThemeDark, _trayReset, _trayClear;
 
     // 0.7: 悬停大预览（鼠标停在九宫格格子上 → 侧栏左侧弹出实时大缩略图）
     private PreviewPopup? _preview;
@@ -1448,7 +1453,7 @@ public sealed class SidebarForm : Form
     {
         if (_freeDragH == IntPtr.Zero) { _dragClampTimer?.Stop(); return; }
         var e = _expect.FirstOrDefault(x => x.H == _freeDragH);
-        if (e == null || !e.Free || !Native.IsWindow(_freeDragH)) return;
+        if (e == null || e.Scaled || !Native.IsWindow(_freeDragH)) return;
         ClampFreeWindow(_freeDragH, e, false);
     }
 
@@ -1585,11 +1590,104 @@ public sealed class SidebarForm : Form
         TryRefresh();
         LogState();
         _timer.Start();
+        SetupTray();
+    }
+
+    // ------------------------------------------------------------------ 1.2 托盘图标（右下角程序菜单）
+
+    private void SetupTray()
+    {
+        try
+        {
+            _trayMenu = new ContextMenuStrip();
+            _trayMenu.Opening += (_, _) => UpdateTrayMenu();
+            _trayThemeLight = new ToolStripMenuItem("浅色主题", null, (_, _) => SetTheme(true));
+            _trayThemeDark = new ToolStripMenuItem("深色主题", null, (_, _) => SetTheme(false));
+            _trayReset = new ToolStripMenuItem("重置窗口比例", null, (_, _) => ResetProportions());
+            _trayClear = new ToolStripMenuItem("清空并排（还原窗口）", null, (_, _) => ClearAllTiled());
+            var exit = new ToolStripMenuItem("退出 TileDeck", null, (_, _) => Close());
+            _trayMenu.Items.Add(new ToolStripMenuItem("TileDeck 1.2") { Enabled = false });
+            _trayMenu.Items.Add(new ToolStripSeparator());
+            _trayMenu.Items.Add(_trayThemeLight);
+            _trayMenu.Items.Add(_trayThemeDark);
+            _trayMenu.Items.Add(new ToolStripSeparator());
+            _trayMenu.Items.Add(_trayReset);
+            _trayMenu.Items.Add(_trayClear);
+            _trayMenu.Items.Add(new ToolStripSeparator());
+            _trayMenu.Items.Add(exit);
+            _trayIcon = MakeTrayIcon();
+            _tray = new NotifyIcon
+            {
+                Icon = _trayIcon,
+                Text = "TileDeck — 窗口坞（右键：设置 / 退出）",
+                ContextMenuStrip = _trayMenu,
+                Visible = true,
+            };
+            _tray.MouseClick += (_, me) => { if (me.Button == MouseButtons.Left) ActivateSidebar(); };
+            LogLine("tray ready");
+            LogState();
+        }
+        catch (Exception ex) { LogLine("tray EX: " + ex.Message); }
+    }
+
+    private void UpdateTrayMenu()
+    {
+        if (_trayThemeLight != null) _trayThemeLight.Checked = Th.IsLight;
+        if (_trayThemeDark != null) _trayThemeDark.Checked = !Th.IsLight;
+        if (_trayReset != null) _trayReset.Enabled = _tiled.Count >= 2;
+        if (_trayClear != null) _trayClear.Enabled = _tiled.Count > 0;
+        LogLine($"traymenu open tiled={_tiled.Count} light={(Th.IsLight ? 1 : 0)}");
+    }
+
+    /// <summary>1.2: 托盘左键 → 把侧栏（deck）带到前台。</summary>
+    private void ActivateSidebar()
+    {
+        try
+        {
+            if (!Visible) Show();
+            Native.SetForegroundWindow(Handle);
+            LogLine("tray activate");
+        }
+        catch { }
+    }
+
+    /// <summary>1.2: 托盘菜单「清空并排」—— 所有并排窗口还原回加入前的位置，回到 n=0（虚拟桌面重新出现）。</summary>
+    private void ClearAllTiled()
+    {
+        foreach (var h in _tiled.ToList()) { ClearTileDecor(h); RestoreOriginal(h); }
+        _tiled.Clear();
+        _free.Clear();
+        ApplyLayout(false, IntPtr.Zero);
+        LogLine("tray clear tiled");
+    }
+
+    private static Icon MakeTrayIcon()
+    {
+        using var bmp = new Bitmap(32, 32);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Color.Transparent);
+            using var bg = new SolidBrush(Color.FromArgb(37, 99, 235));
+            using var path = RoundRect(new Rectangle(1, 1, 30, 30), 7f);
+            g.FillPath(bg, path);
+            using var wb = new SolidBrush(Color.White);
+            // 左大格 + 右侧上下两小格（左1右2 布局的缩略图标）
+            g.FillRectangle(wb, 6, 7, 12, 18);
+            g.FillRectangle(wb, 20, 7, 6, 8);
+            g.FillRectangle(wb, 20, 17, 6, 8);
+        }
+        IntPtr hIcon = bmp.GetHicon();
+        try { return (Icon)Icon.FromHandle(hIcon).Clone(); }
+        finally { Native.DestroyIcon(hIcon); }
     }
 
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
         _timer.Stop();
+        if (_tray != null) { try { _tray.Visible = false; _tray.Dispose(); } catch { } _tray = null; }
+        if (_trayMenu != null) { try { _trayMenu.Dispose(); } catch { } _trayMenu = null; }
+        if (_trayIcon != null) { try { _trayIcon.Dispose(); } catch { } _trayIcon = null; }
         if (_moveHook != IntPtr.Zero) { Native.UnhookWinEvent(_moveHook); _moveHook = IntPtr.Zero; }
         foreach (var f in _frames)
         {
@@ -2013,13 +2111,15 @@ public sealed class SidebarForm : Form
 
     private bool _draggingNow() => _dragGutter >= 0 || _deckDrag || _freeDragH != IntPtr.Zero;
 
-    /// <summary>0.6: 铺满格子的平铺窗口禁止拖动 / 边框改大小（只保留分隔条拖动调整）；Windows 一进移动/缩放循环就发 WM_CANCELMODE 取消。
-    /// 1.1: 「自由格」小窗口不拦截 —— 允许在格子内自由拖动 / 拉边改大小，拖动期间每 tick 夹回格子边界（最大不超过格子）。</summary>
+    /// <summary>0.6: 铺满格子的平铺窗口曾经禁止拖动 / 边框改大小（只保留分隔条拖动调整）；Windows 一进移动/缩放循环就发 WM_CANCELMODE 取消。
+    /// 1.1: 自由格小窗口不拦截。
+    /// 1.2: 默认铺满格子的窗口也允许在格子内自由拖动 / 拉边改大小（拖动期间每 tick 夹回格子边界，最大不超过格子；松手记住尺寸偏移）。
+    ///      只有「虚拟屏」窗口（最小尺寸大于格子、真实窗口保持虚拟分辨率在地板下）仍拦截。</summary>
     private void OnMoveSizeEvent(IntPtr hook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint thread, uint time)
     {
         if (hwnd == IntPtr.Zero || !_tiled.Contains(hwnd)) return;
         var ex = _expect.FirstOrDefault(e => e.H == hwnd);
-        bool free = ex != null && ex.Free;
+        bool free = ex != null && !ex.Scaled;
         if (eventType == Native.EVENT_SYSTEM_MOVESIZESTART)
         {
             if (free)
@@ -2040,7 +2140,7 @@ public sealed class SidebarForm : Form
                 _dragClampTimer?.Stop();
                 _freeDragH = IntPtr.Zero;
                 var e2 = _expect.FirstOrDefault(e => e.H == hwnd);
-                if (e2 != null && e2.Free && Native.IsWindow(hwnd))
+                if (e2 != null && !e2.Scaled && Native.IsWindow(hwnd))
                 {
                     ClampFreeWindow(hwnd, e2, true);
                     PersistFreeRect(hwnd, e2);
@@ -2691,6 +2791,7 @@ public sealed class SidebarForm : Form
         fs.WantW = w; fs.WantH = ht;
         fs.OffX = x - cell.X; fs.OffY = y - cell.Y;
         e.Rect = new Rectangle(x, y, w, ht);
+        e.Free = true;
     }
 
     private void ApplyLayout(bool activate, IntPtr focusHwnd, bool log = true)
@@ -2745,42 +2846,28 @@ public sealed class SidebarForm : Form
             if (Native.IsIconic(h)) Native.ShowWindow(h, Native.SW_RESTORE);
             if (Native.IsZoomed(h)) Native.ShowWindow(h, Native.SW_RESTORE);
 
-            // 1.1: 程序本身不大（原始宽高 ≤ 格子的 80%）→ 不强制铺满：保持自己的大小、居中放进格子，
-            //      允许在格子里拖动位置 / 拉边改大小（拖动期间夹在格子边界内）。
-            //      1.1 修订：没被用户手动调过（Touched=false）的自由格每次排版按当前格子重新判断 —— 换到更小的格子
-            //      （如 15 窗 5×3 每格 464×470）就按普通平铺铺满，避免同一网格里有的铺满、有的悬浮；被用户拖过 /
-            //      拉过大小的永远保持其自定义尺寸（夹在格子内）。
+            // 1.2: 默认「充满网格」—— 所有并排窗口默认都铺满自己的格子（不再自动给小窗口做自由格居中）。
+            //      只有用户亲手拖过 / 拉过大小的窗口（_free 里有记录，PersistFreeRect 写入）才按自定义尺寸与偏移放进格子
+            //      （夹在格子内，最大不超过格子）；拖一次之后一直保持（换布局按新格子夹取套用），移出并排 / 退出即清空。
+            if (_free.TryGetValue(h, out var fs) && fs.Touched)
             {
-                _free.TryGetValue(h, out var fs);
-                bool small = _origState.TryGetValue(h, out var os) && os.Rect.Width > 0 && os.Rect.Height > 0 &&
-                             os.Rect.Width <= cell.Width * FreeMaxRatio && os.Rect.Height <= cell.Height * FreeMaxRatio;
-                if (fs != null && !fs.Touched && !small) fs = null;
-                if (fs == null && small)
+                int fw = Math.Clamp(fs.WantW, 1, cell.Width);
+                int fh = Math.Clamp(fs.WantH, 1, cell.Height);
+                int ox = Math.Clamp(fs.OffX ?? (cell.Width - fw) / 2, 0, Math.Max(0, cell.Width - fw));
+                int oy = Math.Clamp(fs.OffY ?? (cell.Height - fh) / 2, 0, Math.Max(0, cell.Height - fh));
+                var place = new Rectangle(cell.X + ox, cell.Y + oy, fw, fh);
+                bool okF = Native.SetWindowPos(h, Native.HWND_TOP, place.X, place.Y, fw, fh, Native.SWP_SHOWWINDOW | Native.SWP_NOACTIVATE);
+                if (!okF) { anyFail = true; failTitle = TitleOf(h); continue; }
+                Native.GetWindowRect(h, out var arF);
+                int awF = arF.Right - arF.Left, ahF = arF.Bottom - arF.Top;
+                if (awF <= cell.Width + 1 && ahF <= cell.Height + 1)
                 {
-                    fs = new FreeState { WantW = os.Rect.Width, WantH = os.Rect.Height };
-                    _free[h] = fs;
-                    LogLine($"free add hwnd=0x{h.ToInt64():X} natural={os.Rect.Width}x{os.Rect.Height} cell={cell.X},{cell.Y},{cell.Width}x{cell.Height} title=[{TitleOf(h)}]");
+                    // 窗口接受了这个大小（可能按自己的最小尺寸微调）→ 自由格
+                    ReleaseFrame(h);
+                    _expect.Add(new TileExpect { H = h, Rect = Rectangle.FromLTRB(arF.Left, arF.Top, arF.Right, arF.Bottom), Scaled = false, Free = true, Cell = cell });
+                    continue;
                 }
-                if (fs != null)
-                {
-                    int fw = Math.Clamp(fs.WantW, 1, cell.Width);
-                    int fh = Math.Clamp(fs.WantH, 1, cell.Height);
-                    int ox = Math.Clamp(fs.OffX ?? (cell.Width - fw) / 2, 0, Math.Max(0, cell.Width - fw));
-                    int oy = Math.Clamp(fs.OffY ?? (cell.Height - fh) / 2, 0, Math.Max(0, cell.Height - fh));
-                    var place = new Rectangle(cell.X + ox, cell.Y + oy, fw, fh);
-                    bool okF = Native.SetWindowPos(h, Native.HWND_TOP, place.X, place.Y, fw, fh, Native.SWP_SHOWWINDOW | Native.SWP_NOACTIVATE);
-                    if (!okF) { anyFail = true; failTitle = TitleOf(h); continue; }
-                    Native.GetWindowRect(h, out var arF);
-                    int awF = arF.Right - arF.Left, ahF = arF.Bottom - arF.Top;
-                    if (awF <= cell.Width + 1 && ahF <= cell.Height + 1)
-                    {
-                        // 窗口接受了这个大小（可能按自己的最小尺寸微调）→ 自由格
-                        ReleaseFrame(h);
-                        _expect.Add(new TileExpect { H = h, Rect = Rectangle.FromLTRB(arF.Left, arF.Top, arF.Right, arF.Bottom), Scaled = false, Free = true, Cell = cell });
-                        continue;
-                    }
-                    // 应用最小尺寸比格子还大 → 落到下面的虚拟屏逻辑（格子当虚拟屏、等比缩小显示）
-                }
+                // 应用最小尺寸比格子还大 → 落到下面的虚拟屏逻辑（格子当虚拟屏、等比缩小显示）
             }
 
             bool ok = Native.SetWindowPos(h, Native.HWND_TOP, cell.X, cell.Y, cell.Width, cell.Height,
@@ -3009,10 +3096,14 @@ public sealed class SidebarForm : Form
         return -1;
     }
 
-    /// <summary>1.0: 浅色 ↔ 深色主题切换（整个 TileDeck：侧栏、格子、chips、毛玻璃、背景层、预览、虚拟桌面都跟着变）。</summary>
-    private void ToggleTheme()
+    /// <summary>1.0: 浅色 ↔ 深色主题切换（整个 TileDeck：侧栏、格子、chips、毛玻璃、背景层、预览、虚拟桌面都跟着变）。
+    /// 1.2: 托盘菜单里也能直接选浅色 / 深色（SetTheme）。</summary>
+    private void ToggleTheme() => SetTheme(!Th.IsLight);
+
+    private void SetTheme(bool light)
     {
-        Th.Apply(!Th.IsLight);
+        if (Th.IsLight == light) return;
+        Th.Apply(light);
         BackColor = BgColor;
         if (Th.IsLight) { Acrylic.Set(Handle, Acrylic.ACCENT_DISABLED, 0); _glassOn = false; }
         else _glassOn = Acrylic.Set(Handle, Acrylic.ACCENT_ENABLE_ACRYLICBLURBEHIND, Th.AcrylicTint);
@@ -3022,6 +3113,8 @@ public sealed class SidebarForm : Form
         if (_deskView != null) _deskView.ApplyTheme();
         foreach (var gf in _gutterForms) { gf.BackColor = Th.Accent; gf.Invalidate(); }
         LogLine($"theme={(_glassOn ? "glass" : "solid")} light={(Th.IsLight ? 1 : 0)}");
+        if (_trayThemeLight != null) _trayThemeLight.Checked = Th.IsLight;
+        if (_trayThemeDark != null) _trayThemeDark.Checked = !Th.IsLight;
         Invalidate();
         LogState();
     }
@@ -3190,6 +3283,7 @@ public sealed class SidebarForm : Form
             sb.AppendLine($"sbw={_appBarWidth}");
             sb.AppendLine($"glass={(_glassOn ? 1 : 0)}");
             sb.AppendLine($"theme={(Th.IsLight ? "light" : "dark")}");
+            sb.AppendLine($"tray={(_tray != null ? 1 : 0)}");
             sb.AppendLine($"scale={_deckScale.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}");
             sb.AppendLine($"themeBtn={Center(_themeBtn)}");
             if (_preview != null && _preview.Visible && _preview.Target != IntPtr.Zero)
@@ -3249,7 +3343,7 @@ public sealed class SidebarForm : Form
                 sb.AppendLine($"scaled{sx}={TitleOf(f.Target)}|{f.VirtW},{f.VirtH}|{f.Fit.X},{f.Fit.Y},{f.Fit.Width},{f.Fit.Height}|0x{fh.ToInt64():X}|{fr.X},{fr.Y},{fr.Width},{fr.Height}");
                 sx++;
             }
-            // expected outer rects of every tiled window (native = cell; scaled = virtual size; free = 小窗口自己大小居中在格内)
+            // expected outer rects of every tiled window (native = cell; scaled = virtual size; free = 1 用户亲手拖/拉过的格内自定义尺寸)
             for (int i = 0; i < _expect.Count; i++)
             {
                 var e = _expect[i];
