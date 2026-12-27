@@ -1,4 +1,4 @@
-# TileDeck 1.3（Windows 窗口坞：右侧单列缩略图 + 左侧主工作区平铺 + 格内拖动/拉边 + 托盘菜单 + 真实桌面网格分类）
+# TileDeck 1.3.1（Windows 窗口坞：右侧单列缩略图 + 左侧主工作区平铺 + 格内拖动/拉边 + 托盘菜单 + 真实桌面网格分类）
 
 右侧一列窗口缩略图：**单列排满**（DWM 实时画面，不显示程序名、不分组条、不分页，窗口多到放不下就整列等比缩小），**默认更窄（200px）**；
 左侧是主工作区：**左键 = 切到单窗（该窗口成为主窗）；右键 = 把该窗口加入并排（依次 2、3、4……，后加入的是小窗）**，再次右键已加入的窗口则移出并排；
@@ -13,6 +13,19 @@
 | ![4 窗 2×2](preview-1.2-grid4.png) | ![3 窗 + 格内自定义](preview-1.2-incell.png) |
 | 15 窗默认「网格 5×3」（472×470 × 15 铺满） | 深色主题（点右上角太阳/月亮，或托盘菜单切换） |
 | ![15 窗 网格 5×3](preview-1.2-grid15.png) | ![深色主题](preview-1.2-dark.png) |
+
+## 1.3.1 新增
+
+- **修复：deck 列表里出现、点了却「无法显示」的窗口（拼多多工作台 PddWorkbench）**：
+  - 根因：拼多多工作台是**以管理员身份运行**的窗口。Windows 的 UIPI 会拒绝普通权限进程对它 `SetWindowPos` / `ShowWindow`（实测 `SetWindowPos` 返回 False、`GetLastError=5 ERROR_ACCESS_DENIED`）。以前点它的槽位：`ShowWindow(SW_RESTORE)` 无效 → 窗口一直停在最小化 → 它的内容区不渲染，DWM 缩略图只剩「白壳」（紫色标题条 + 白内容），看起来就是「在列表里、但打不开、工作区里也是白的」。
+  - 现在点击这类窗口的槽位：不再假装并排（不并入网格），先用 `PostMessage(WM_SYSCOMMAND, SC_RESTORE)`（`PostMessage` 可跨权限，实测有效）把它从最小化唤醒到原位置，再在侧栏底部状态栏提示「「X」以管理员身份运行，无法并入网格（请以管理员身份运行 TileDeck）」；日志 `unmanageable hwnd=.. err=5 title=[..] iconic=1`。要把它并排铺满网格，需以管理员身份运行 TileDeck。
+  - 判断方式：`Native.CanManageWindow` 发一次 no-op `SetWindowPos(SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE)` 探测（不改窗口任何状态）：普通窗口返回 True，被提权的窗口返回 False（err=5）。
+  - 其它窗口的恢复统一走 `Native.EnsureRestored`：先 `ShowWindow(SW_RESTORE)`，无效再用 `WM_SYSCOMMAND SC_RESTORE` 兜底并轮询等待；原来是最大化的窗口用 `SC_MAXIMIZE` 兜底。
+- **真实桌面分类「秒排」，不再一个个跳（无动画）**：
+  - `DesktopArranger.MoveAll` 整段 `WM_SETREDRAW(FALSE)` 关掉桌面 ListView 重绘，两阶段写完后一次性 `RedrawWindow(RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN|RDW_UPDATENOW|RDW_FRAME)` 整屏重画 —— 图标不再逐个跳过去。
+  - 写坐标不再逐次回读校验：阶段一（暂存格）与阶段二（目标格）都只发 `LVM_SETITEMPOSITION32`，最后统一批量回读校验，对不上的单独用 16 位 `LVM_SETITEMPOSITION` 重试一次再校验；`maxY` 复用已读结果、`_placed` 复用校验回读到的实际坐标（少约 200 次跨进程往返）。
+  - 实测 98 个图标 / 12 个分组整轮 `Arrange` 约 0.36s（`desksort arrange ... verified=98 ms=358`），`desksort arrange/restore` 日志新增 `ms=`。
+- 其余与 1.3 相同；托盘菜单标题改为 `TileDeck 1.3.1`。
 
 ## 1.3 新增
 
@@ -146,7 +159,7 @@
 
 - `NotifyIcon`：自绘图标（32×32，蓝底白块），`Text = "TileDeck — 窗口坞（右键：设置 / 退出）"`；`MouseClick` 左键 → `ActivateSidebar()`（`SetForegroundWindow(Handle)`，日志 `tray activate`）。
 - `ContextMenuStrip`（`Opening` 时 `UpdateTrayMenu`：按 `Th.IsLight` 勾选主题项；`_tiled.Count` 为 0 时禁用「重置窗口比例」「清空并排」；日志 `traymenu open tiled=.. light=..`）：
-  - `TileDeck 1.3`（禁用标题）
+  - `TileDeck 1.3.1`（禁用标题）
   - ──
   - `浅色主题`（勾选当前为浅色）/ `深色主题`（勾选当前为深色）→ `SetTheme(true/false)`（同步托盘勾选、侧栏主题按钮、玻璃、重绘）
   - ──
@@ -216,7 +229,7 @@
 - 依赖 DWM 缩略图：最小化窗口的缩略图显示最小化前最后画面。
 - 虚拟屏要求窗口最小尺寸 ≤ 整屏分辨率；比屏幕还大的部分在缩略图里是黑条。
 - 虚拟屏真实窗口被压在 z 序最底部，用 Alt+Tab 直接露出它时显示的是虚拟分辨率原貌，可能盖过邻居；点一下格子里的画面（帧）即压回并保持前台。
-- 管理员权限窗口无法移动，侧栏底部会给出黄色提示。
+- 管理员权限窗口无法移动：点击它的槽位不并入网格，只把它从最小化唤醒到原位置，并在侧栏底部给出黄色提示（需以管理员身份运行 TileDeck 才能并入网格）。
 - 真实桌面网格分类依赖资源管理器桌面 ListView（跨进程读写图标坐标）；桌面开着「自动排列图标」时会临时关掉该样式、退出恢复。**强杀 TileDeck 进程不会还原桌面图标**（请用 `✕` / 托盘「退出」正常退出）；桌面图标极多排不下时退化为整体连续网格（会超出屏幕下方，可手动整理）。
 - `--no-reserve` 启动参数：不注册 AppBar、不占工作区（悬浮覆盖在最右侧）。
 
@@ -237,7 +250,7 @@ dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile
   - `scale=0.###`（单列缩略图整体缩小比例，放得下为 1）、`slotN=标题|cx|cy|thumb`、`chip=Kind:Index:cx,cy:文本`（Kind 仅 0=布局风格、1=重置比例）、`gutterN`、`scaledN`。
   - `expectN=标题|x,y,w,h|scaled(0/1)|free(0/1)|cellX,cellY,cellW,cellH`（1.2 格式：free=1 表示用户亲手拖/拉过的格内自定义尺寸，free=0 时 rect=cell 铺满）。
   - 真实桌面网格分类（1.3）：`desksort=1|总数|可用网格列x行|格宽x格高|网格起点X,Y|auto|gridSnap|fits`（或 `desksort=0|disabled` / `desksort=-1|错误`）；`deskgroupK=类型|数量|块列x块行|块起列,块起行`；`deskitemK=类型|名称|视图x,视图y|同名出现序`（按排版顺序；视图坐标 = 真实桌面 ListView 坐标）。
-  - 事件行：`mousedown`、`applylayout`、`saveorig`、`restoreorig`、`freedrag start/clamp/end`、`moveblock start/end`、`tray ready`、`tray activate`、`traymenu open tiled=.. light=..`、`tray clear tiled`、`theme=solid|glass light=0|1`、`preview show`、`dragbegin/dragend`、`deckdrag`。
+  - 事件行：`mousedown`、`applylayout`、`saveorig`、`restoreorig`、`freedrag start/clamp/end`、`moveblock start/end`、`tray ready`、`tray activate`、`traymenu open tiled=.. light=..`、`tray clear tiled`、`theme=solid|glass light=0|1`、`preview show`、`dragbegin/dragend`、`deckdrag`、`unmanageable hwnd=.. err=.. title=[..] iconic=0|1`（1.3.1）。`desksort arrange ... ms=毫秒` / `desksort restore ... ms=毫秒`（1.3.1 耗时）。
 - `TILEDECK_FILTER=<标题前缀>`：只收标题以该前缀开头的窗口（自动化测试用，例如 `TD-Test`）。
 - `TILEDECK_DEBUG=1`：日志里追加每轮扫描到的候选窗口数（`scan visible=.. total=..`）。
 - `TILEDECK_NO_DESKTOP=1`：禁用真实桌面重排（state 只写 `desksort=0|disabled`，主测试套件隔离用；真实桌面重排由 `test-v13.ps1` 单独测）。
@@ -247,8 +260,9 @@ dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile
 
 - `Program.cs` — 全部逻辑：WinForms + P/Invoke（`DwmRegisterThumbnail` 实时缩略图、`SHAppBarMessage` 停靠、`SetWindowCompositionAttribute` 亚克力、`SetWindowPos` 排版、`SetWinEventHook` 拖动监听、`IShellLinkW` 解析 .lnk、`SHGetImageList` 取 48px 图标、`Shell_NotifyIcon` 经 WinForms `NotifyIcon`）。
   `Th` 主题，`Styles` 定义每种窗口数的分割树（含 `GridDim` 自适应行列），`GutterForm` 分隔条手柄，`TileFrame` 虚拟屏等比适配帧，`SidebarForm.FreeState` 格内自定义状态，`PreviewPopup` 悬停大预览浮窗，`GlassBackdrop` 工作区毛玻璃层，`Acrylic` 亚克力封装，`DesktopTypeMap` 把桌面图标名字归类成「类型 + rank」，`DesktopArranger` 用系统图标网格 + 两阶段搬运重排真实桌面图标、退出还原。
-- 测试脚手架在 `%TEMP%\tiledeck-test\`（不进仓库；2026-12-27 在 v1.3 exe 上全绿）：
+- 测试脚手架在 `%TEMP%\tiledeck-test\`（不进仓库；2026-12-27 在 v1.3.1 exe 上全绿，含真机桌面与管理员窗口验证）：
   - `test.ps1` 113 项断言：启动（200 宽单列 4 格 100×{102,226,350,474}）/ 不接管 / 悬停预览（贴 2360-12）/ 单窗默认充满 / 2 窗左右+上下 70/30（1652/708、987/423）/ 3 窗 左1右2（708×705）/ 三列 70/15/15（1652/354/354）/ 原位还原 / 虚拟屏适配帧与点击映射 / 无放大 chips / 分隔条 / 侧栏拖宽（200→162→200，工作区 2398）/ 平铺窗拖动放行但被夹回（freedrag）/ 隐藏保留 / 主题切换 / 退出还原。
   - `test-v1.ps1` 19 项断言：A 段 10 项——16 个窗口单列整体缩小（scale≈0.658、s0 y=81、末格 y=1326、不翻页）、滚轮不翻页、缩小格 hover；B 段 9 项——`TILEDECK_NO_DESKTOP=1` 下 `desksort=0|disabled` / 无 deskwin / 不自绘假桌面 / 真实桌面运行期间手动挪动图标不被抢回（跨 2 个刷新周期仍在原地）/ 不干预普通窗口；注：Explorer 会按工作区宽度缓存并回放图标布局（AppBar 缩到 2360 时自动套用缓存的 2360 布局），因此 B 段不再断言「运行中桌面快照不变」 / 主题 light↔dark / 退出进程结束 + 工作区恢复 + 桌面快照一致。
   - `test-v12.ps1` 38 项断言：deck 200 宽 + 工作区 2360×1410 + tray=1 / 单窗·2窗·3窗·4窗2×2·15窗5×3 全部默认铺满（free=0）/ 拉边缩小（左边界、底边、右边界）并记住 / 格内拖动 / 越界夹回（clamp）/ 切上下再切回保持尺寸偏移 / 拉大超格子被夹回 / 混排 / 移出还原 / 重新加入恢复默认铺满 / 单行↔网格 5×3。
-  - `test-v13.ps1` 20 项断言（真实桌面）：`desksort=1|98|31x18|76x78|2583,3|0|1|1`、跨两个刷新周期稳定、图标数不变、全部目标在系统图标网格点上（格 76×78）/ 工作区 2360×1410 内、真实桌面位置 == deskitem（含重名图标按出现序对应）、多数相对启动前已移动、分组 rank 倒序且数量之和 = 总数、每类型独立九宫格块且块内逐格填充、块紧凑且落在可用网格内、块间至少空 1 格、不溢出、组内名称升序、格子不重叠、无 deskwin、退出还原逐项一致 + auto 状态复原。\n  - 合计 190 项断言全绿（2026-12-27）。
+  - `test-v13.ps1` 20 项断言（真实桌面）：`desksort=1|98|31x18|76x78|2583,3|0|1|1`、跨两个刷新周期稳定、图标数不变、全部目标在系统图标网格点上（格 76×78）/ 工作区 2360×1410 内、真实桌面位置 == deskitem（含重名图标按出现序对应）、多数相对启动前已移动、分组 rank 倒序且数量之和 = 总数、每类型独立九宫格块且块内逐格填充、块紧凑且落在可用网格内、块间至少空 1 格、不溢出、组内名称升序、格子不重叠、无 deskwin、退出还原逐项一致 + auto 状态复原。
+  - 合计 190 项断言全绿（2026-12-27，v1.3.1 exe）。另有真机验证：最小化的管理员窗口（拼多多工作台）点槽位 → 1ms 内恢复到原位置、不并入网格、状态栏提示、日志 `unmanageable ... err=5 iconic=1`；桌面分类 98 图标 `ms≈358`。

@@ -158,8 +158,19 @@ internal static class Native
     [DllImport("user32.dll")]
     public static extern bool ShowWindow(IntPtr hWnd, int cmd);
 
-    [DllImport("user32.dll")]
+    [DllImport("user32.dll", SetLastError = true)]
     public static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+
+    /// <summary>1.3.1: 这个窗口我们能不能移动/改大小？用一次 no-op SetWindowPos 探测（SWP_NOMOVE|NOSIZE|NOZORDER|NOACTIVATE，不改任何东西）：
+    /// 普通窗口返回 True；以管理员身份运行的窗口被 UIPI 拒绝，返回 False 且 GetLastError = 5 (ERROR_ACCESS_DENIED)。</summary>
+    public static bool CanManageWindow(IntPtr hWnd)
+    {
+        if (!IsWindow(hWnd)) return false;
+        bool ok = SetWindowPos(hWnd, IntPtr.Zero, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0004 | 0x0010);
+        return ok;
+    }
+
+    public static int LastError() => System.Runtime.InteropServices.Marshal.GetLastWin32Error();
 
     [DllImport("user32.dll")]
     public static extern bool SetForegroundWindow(IntPtr hWnd);
@@ -169,6 +180,40 @@ internal static class Native
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern bool PostMessageW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    public static extern bool RedrawWindow(IntPtr hWnd, IntPtr lprcUpdate, IntPtr hrgnUpdate, uint flags);
+
+    public const uint WM_SYSCOMMAND = 0x0112;
+    public const int SC_RESTORE = 0xF120;
+    public const int SC_MAXIMIZE = 0xF030;
+
+    /// <summary>1.3.1: 把窗口恢复到普通态（非最小化 / 非最大化）。部分 App（实测拼多多工作台 PddWorkbench）不响应
+    /// 跨进程 ShowWindow(SW_RESTORE)：调用返回 False、窗口仍是 minimized；此时回退发 WM_SYSCOMMAND SC_RESTORE
+    /// （任务栏点击同款，实测有效），并短暂轮询等待窗口状态变化。对正常窗口行为与原来一致。</summary>
+    public static void EnsureRestored(IntPtr hWnd)
+    {
+        if (!IsWindow(hWnd)) return;
+        if (IsIconic(hWnd))
+        {
+            ShowWindow(hWnd, SW_RESTORE);
+            if (IsIconic(hWnd))
+            {
+                PostMessageW(hWnd, WM_SYSCOMMAND, (IntPtr)SC_RESTORE, IntPtr.Zero);
+                for (int i = 0; i < 40 && IsIconic(hWnd); i++) Thread.Sleep(10);
+            }
+        }
+        if (IsZoomed(hWnd))
+        {
+            ShowWindow(hWnd, SW_RESTORE);
+            if (IsZoomed(hWnd))
+            {
+                // SC_RESTORE 对「最大化」窗口 = 取消最大化（实测 PddWorkbench 如此）
+                PostMessageW(hWnd, WM_SYSCOMMAND, (IntPtr)SC_RESTORE, IntPtr.Zero);
+                for (int i = 0; i < 40 && IsZoomed(hWnd); i++) Thread.Sleep(10);
+            }
+        }
+    }
 
     [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW", SetLastError = true)]
     public static extern bool SystemParametersInfoGet(uint action, uint param, out RECT r, uint ini);
@@ -1161,24 +1206,43 @@ internal sealed class DesktopArranger
         return true;
     }
 
-    /// <summary>写一个图标的视图坐标并回读校验；优先 32 位接口（坐标不受 16 位限制），失败回退 16 位打包接口。</summary>
-    private bool WriteItemPosRaw(int i, int x, int y)
+    // 1.3.1: 批量搬运提速 —— 只写不逐次回读，最后统一回读校验；整段关重绘，末尾一次性整屏重画。
+    private const uint WM_SETREDRAW = 0x000B;
+
+    private void SetRedraw(bool on)
+    {
+        if (_lv == IntPtr.Zero) return;
+        Send(WM_SETREDRAW, (IntPtr)(on ? 1 : 0), IntPtr.Zero);
+    }
+
+    /// <summary>开回重绘并让桌面视图立刻整体重画一次（否则批量移动时图标会一个个跳，看起来像“动画”）。</summary>
+    private void RedrawDesktopNow()
+    {
+        if (_lv == IntPtr.Zero) return;
+        Send(WM_SETREDRAW, (IntPtr)1, IntPtr.Zero);
+        IntPtr target = _defView != IntPtr.Zero ? _defView : _lv;
+        Native.RedrawWindow(target, IntPtr.Zero, IntPtr.Zero,
+            0x0001 /* RDW_INVALIDATE */ | 0x0004 /* RDW_ERASE */ | 0x0080 /* RDW_ALLCHILDREN */ |
+            0x0100 /* RDW_UPDATENOW */ | 0x0400 /* RDW_FRAME */);
+    }
+
+    /// <summary>写一个图标的视图坐标（32 位接口，不校验不重试 —— 调用方最后统一回读校验）。</summary>
+    private bool SetItemPos32(int i, int x, int y)
     {
         if (_mem == IntPtr.Zero) return false;
         var pt = new byte[8];
         BitConverter.GetBytes(x).CopyTo(pt, 0); BitConverter.GetBytes(y).CopyTo(pt, 4);
         IntPtr wr;
         IntPtr ptr = (IntPtr)(_mem.ToInt64() + 3072);
-        bool wrote32 = false;
-        if (Native.WriteProcessMemory(_hProc, ptr, pt, (IntPtr)8, out wr))
-        {
-            Send(Native.LVM_SETITEMPOSITION32, (IntPtr)i, ptr);
-            wrote32 = true;
-        }
-        if (wrote32 && ReadItemPos(i, out int cx, out int cy) && Math.Abs(cx - x) <= 1 && Math.Abs(cy - y) <= 1) return true;
+        if (!Native.WriteProcessMemory(_hProc, ptr, pt, (IntPtr)8, out wr)) return false;
+        return Send(Native.LVM_SETITEMPOSITION32, (IntPtr)i, ptr) != IntPtr.Zero;
+    }
+
+    /// <summary>16 位打包坐标接口（校验失败时的兜底重试）。</summary>
+    private bool SetItemPos16(int i, int x, int y)
+    {
         long lp = ((long)(y & 0xFFFF) << 16) | (uint)(x & 0xFFFF);
-        Send(Native.LVM_SETITEMPOSITION, (IntPtr)i, (IntPtr)lp);
-        return ReadItemPos(i, out cx, out cy) && Math.Abs(cx - x) <= 1 && Math.Abs(cy - y) <= 1;
+        return Send(Native.LVM_SETITEMPOSITION, (IntPtr)i, (IntPtr)lp) != IntPtr.Zero;
     }
 
     private int ToViewX(int screenX) => (int)Math.Round(((screenX - _clientOrigin.X) / _f) + _scrollOrigin.X);
@@ -1319,36 +1383,53 @@ internal sealed class DesktopArranger
     /// <summary>
     /// 两阶段搬运：先把 ops 里所有图标挪到屏下方的空暂存格（列与网格对齐、行从当前所有图标最下方再空 2 格开始），
     /// 再逐个写到目标坐标。写入目标格时所有目标格必然为空，不会被链式挤走。
+    /// 1.3.1 秒排：整段关掉 listview 重绘、末尾一次性整屏重画（不再逐个图标跳过去）；写阶段不逐次回读，
+    /// 最后统一回读校验（对不上的单独用 16 位接口重试再校验）。actual 返回每个 op 回读到的实际坐标（校验失败时为期望值）。
     /// </summary>
-    private bool MoveAll(List<(int Index, int X, int Y)> ops, int baseX, int baseY, int cellW, int cellH, int stageCols, out int verified)
+    private bool MoveAll(List<(int Index, int X, int Y)> ops, int baseX, int baseY, int cellW, int cellH, int stageCols, out int verified,
+        List<(int X, int Y)>? actual = null, int maxYIn = int.MinValue)
     {
         verified = 0;
+        actual?.Clear();
         if (ops.Count == 0) return true;
         if (_mem == IntPtr.Zero) return false;
-        int maxY = int.MinValue;
-        int cnt = ReadCount();
-        for (int i = 0; i < cnt; i++)
-            if (ReadItemPos(i, out int _, out int py) && py > maxY) maxY = py;
-        if (maxY == int.MinValue) maxY = baseY;
+        int maxY = maxYIn;
+        if (maxY == int.MinValue)
+        {
+            int cnt = ReadCount();
+            for (int i = 0; i < cnt; i++)
+                if (ReadItemPos(i, out int _, out int py) && py > maxY) maxY = py;
+            if (maxY == int.MinValue) maxY = baseY;
+        }
         int sc = Math.Max(1, stageCols);
         int stageY0 = maxY + cellH * 2;
         var slots = new List<(int X, int Y)>(ops.Count);
         for (int k = 0; k < ops.Count; k++)
             slots.Add((baseX + (k % sc) * cellW, stageY0 + (k / sc) * cellH));
 
-        // 阶段一：全部进暂存格（连续失败 3 次就放弃，避免资源管理器无响应时长时间卡住）
-        int fails = 0;
-        for (int k = 0; k < ops.Count; k++)
+        SetRedraw(false);
+        try
         {
-            if (WriteItemPosRaw(ops[k].Index, slots[k].X, slots[k].Y)) { fails = 0; continue; }
-            if (++fails >= 3) { Err = "stage failed"; return false; }
+            // 阶段一：全部进暂存格（只写不读；真写不进去的话阶段二/回读校验会发现并触发回滚）
+            for (int k = 0; k < ops.Count; k++) SetItemPos32(ops[k].Index, slots[k].X, slots[k].Y);
+            // 阶段二：逐个写到目标坐标（此时目标格全空）
+            for (int k = 0; k < ops.Count; k++) SetItemPos32(ops[k].Index, ops[k].X, ops[k].Y);
+            // 批量回读校验；对不上的用 16 位打包接口重试一次
+            for (int k = 0; k < ops.Count; k++)
+            {
+                bool ok = ReadItemPos(ops[k].Index, out int cx, out int cy) && Math.Abs(cx - ops[k].X) <= 1 && Math.Abs(cy - ops[k].Y) <= 1;
+                if (!ok)
+                {
+                    SetItemPos16(ops[k].Index, ops[k].X, ops[k].Y);
+                    ok = ReadItemPos(ops[k].Index, out cx, out cy) && Math.Abs(cx - ops[k].X) <= 1 && Math.Abs(cy - ops[k].Y) <= 1;
+                }
+                if (ok) verified++;
+                actual?.Add(ok ? (cx, cy) : (ops[k].X, ops[k].Y));
+            }
         }
-        // 阶段二：逐个写到目标坐标（此时目标格全空）
-        fails = 0;
-        for (int k = 0; k < ops.Count; k++)
+        finally
         {
-            if (WriteItemPosRaw(ops[k].Index, ops[k].X, ops[k].Y)) { verified++; fails = 0; continue; }
-            if (++fails >= 3) break;
+            RedrawDesktopNow();
         }
         return verified == ops.Count;
     }
@@ -1367,6 +1448,7 @@ internal sealed class DesktopArranger
         if (Disabled) return;
         _lastAttemptAt = Environment.TickCount64;
         Err = "";
+        var swArrange = System.Diagnostics.Stopwatch.StartNew();
         if (!EnsureOpen()) { Ok = false; return; }
         var items = ReadAllItems();
         int count = ReadCount();
@@ -1467,13 +1549,16 @@ internal sealed class DesktopArranger
 
         var ops = new List<(int Index, int X, int Y)>(plan.Count);
         foreach (var p in plan) ops.Add((p.It.Index, p.X, p.Y));
-        bool moved = MoveAll(ops, baseX, baseY, cellW, cellH, cols, out int verified);
+        int maxY = baseY;
+        foreach (var it in items) if (it.Y > maxY) maxY = it.Y;
+        var actual = new List<(int X, int Y)>(plan.Count);
+        bool moved = MoveAll(ops, baseX, baseY, cellW, cellH, cols, out int verified, actual, maxY);
         if (!moved)
         {
             // 半拉子状态回滚到重排前的位置
             Err = $"verify failed {verified}/{plan.Count}";
             Ok = false;
-            MoveAll(pre, baseX, baseY, cellW, cellH, cols, out int back);
+            MoveAll(pre, baseX, baseY, cellW, cellH, cols, out int back, null, maxY);
             Log($"desksort arrange FAIL {Err} rollback={back}/{pre.Count}");
             _lastAttemptAt = Environment.TickCount64;
             _lastSig = Sig(workspace);
@@ -1481,15 +1566,14 @@ internal sealed class DesktopArranger
             return;
         }
 
-        // 读回每项实际位置，记入 _placed（退出还原 / 用户拖动判定依据）
+        // 读回每项实际位置（用 MoveAll 统一回读校验的结果，不再重复读一遍），记入 _placed（退出还原 / 用户拖动判定依据）
         _placed.Clear();
         _placedPosSet = new HashSet<(int X, int Y)>();
         Targets = new List<DeskTarget>(plan.Count);
         for (int k = 0; k < plan.Count; k++)
         {
             var p = plan[k];
-            int ax = p.X, ay = p.Y;
-            if (ReadItemPos(p.It.Index, out int cx, out int cy)) { ax = cx; ay = cy; }
+            int ax = k < actual.Count ? actual[k].X : p.X, ay = k < actual.Count ? actual[k].Y : p.Y;
             _placed[p.It.Key] = (ax, ay);
             _placedPosSet.Add((p.X, p.Y));
             Targets.Add(new DeskTarget { Type = p.It.Type, Name = p.It.Name, Occ = p.It.Occ, X = p.X, Y = p.Y });
@@ -1509,7 +1593,7 @@ internal sealed class DesktopArranger
         GridSnap = snap; Fits = fits; Ok = true;
         _lastSig = Sig(workspace);
         _lastCount = count;
-        Log($"desksort arrange items={plan.Count} groups={groups.Count} grid={cols}x{rows} cell={cellW}x{cellH} start={baseX},{baseY} snap={(snap ? 1 : 0)} fits={(fits ? 1 : 0)} auto={(AutoWasOn ? 1 : 0)} verified={verified}");
+        Log($"desksort arrange items={plan.Count} groups={groups.Count} grid={cols}x{rows} cell={cellW}x{cellH} start={baseX},{baseY} snap={(snap ? 1 : 0)} fits={(fits ? 1 : 0)} auto={(AutoWasOn ? 1 : 0)} verified={verified} ms={swArrange.ElapsedMilliseconds}");
     }
 
     // ---------- 退出还原
@@ -1523,6 +1607,7 @@ internal sealed class DesktopArranger
         {
             if (_orig.Count == 0) { CloseHandles(); return; }
             if (!EnsureOpen()) { Log("desksort restore skip: " + Err); CloseHandles(); return; }
+            var swRestore = System.Diagnostics.Stopwatch.StartNew();
             var items = ReadAllItems();
             var ops = new List<(int Index, int X, int Y)>();
             int kept = 0, already = 0;
@@ -1538,18 +1623,20 @@ internal sealed class DesktopArranger
                 ops.Add((it.Index, o.X, o.Y));
             }
             int verified = 0;
+            int maxY = int.MinValue;
+            foreach (var it in items) if (it.Y > maxY) maxY = it.Y;
             if (ops.Count > 0)
             {
                 int cw = CellW > 0 ? CellW : _spacingX, ch = CellH > 0 ? CellH : _spacingY;
                 int bx = CellW > 0 ? StartX : 0, by = CellH > 0 ? StartY : 0;
                 int sc = Cols > 0 ? Cols : 8;
-                if (!MoveAll(ops, bx, by, cw, ch, sc, out verified))
+                if (!MoveAll(ops, bx, by, cw, ch, sc, out verified, null, maxY))
                     Log($"desksort restore partial {verified}/{ops.Count}");
             }
             if (AutoWasOn) SetAutoArrange(true);
             AutoWasOn = false;
             Ok = false;
-            Log($"desksort restore restored={verified}/{ops.Count} already={already} kept={kept} orig={_orig.Count}");
+            Log($"desksort restore restored={verified}/{ops.Count} already={already} kept={kept} orig={_orig.Count} ms={swRestore.ElapsedMilliseconds}");
         }
         catch (Exception ex) { Log("desksort restore EX " + ex.Message); }
         finally { CloseHandles(); }
@@ -1888,7 +1975,7 @@ public sealed class SidebarForm : Form
             _trayReset = new ToolStripMenuItem("重置窗口比例", null, (_, _) => ResetProportions());
             _trayClear = new ToolStripMenuItem("清空并排（还原窗口）", null, (_, _) => ClearAllTiled());
             var exit = new ToolStripMenuItem("退出 TileDeck", null, (_, _) => Close());
-            _trayMenu.Items.Add(new ToolStripMenuItem("TileDeck 1.3") { Enabled = false });
+            _trayMenu.Items.Add(new ToolStripMenuItem("TileDeck 1.3.1") { Enabled = false });
             _trayMenu.Items.Add(new ToolStripSeparator());
             _trayMenu.Items.Add(_trayThemeLight);
             _trayMenu.Items.Add(_trayThemeDark);
@@ -2450,11 +2537,18 @@ public sealed class SidebarForm : Form
         if (!Native.IsWindow(h)) return;
         if (o.Zoomed)
         {
+            // 1.3.1: 不响应 ShowWindow 的 App 用 SC_MAXIMIZE 兜底
+            Native.EnsureRestored(h);
             Native.ShowWindow(h, 3 /* SW_MAXIMIZE */);
+            if (!Native.IsZoomed(h))
+            {
+                Native.PostMessageW(h, Native.WM_SYSCOMMAND, (IntPtr)Native.SC_MAXIMIZE, IntPtr.Zero);
+                for (int i = 0; i < 40 && !Native.IsZoomed(h); i++) Thread.Sleep(10);
+            }
         }
         else
         {
-            if (Native.IsZoomed(h) || Native.IsIconic(h)) Native.ShowWindow(h, Native.SW_RESTORE);
+            if (Native.IsZoomed(h) || Native.IsIconic(h)) Native.EnsureRestored(h);
             if (o.Rect.Width > 0 && o.Rect.Height > 0)
                 Native.SetWindowPos(h, IntPtr.Zero, o.Rect.X, o.Rect.Y, o.Rect.Width, o.Rect.Height,
                     Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
@@ -3104,8 +3198,7 @@ public sealed class SidebarForm : Form
         {
             IntPtr h = _tiled[i];
             var cell = rects[i];
-            if (Native.IsIconic(h)) Native.ShowWindow(h, Native.SW_RESTORE);
-            if (Native.IsZoomed(h)) Native.ShowWindow(h, Native.SW_RESTORE);
+            Native.EnsureRestored(h);   // 1.3.1: ShowWindow 无效的 App（拼多多工作台）用 SC_RESTORE 兜底
 
             // 1.2: 默认「充满网格」—— 所有并排窗口默认都铺满自己的格子（不再自动给小窗口做自由格居中）。
             //      只有用户亲手拖过 / 拉过大小的窗口（_free 里有记录，PersistFreeRect 写入）才按自定义尺寸与偏移放进格子
@@ -3265,6 +3358,21 @@ public sealed class SidebarForm : Form
         IntPtr h = _deck[idx];
         if (h == IntPtr.Zero) return;
         LogLine($"mousedown btn={e.Button} loc={e.Location} idx={idx}");
+
+        // 1.3.1: 以管理员身份运行的窗口（如拼多多工作台 PddWorkbench）：Windows 的 UIPI 会拒绝普通权限进程对它
+        // SetWindowPos / ShowWindow（返回 ERROR_ACCESS_DENIED=5），硬把它并进网格只会「点了没反应、窗口停在最小化、
+        // 缩略图只剩白壳」。这里不再假装并排：SC_RESTORE 走 PostMessage 可跨权限，能把它从最小化唤醒到原位置，
+        // 同时底部状态栏说明原因（要真正并排需以管理员身份运行 TileDeck）。
+        if (!Native.CanManageWindow(h))
+        {
+            int err = Native.LastError();
+            LogLine($"unmanageable hwnd=0x{h.ToInt64():X} err={err} title=[{TitleOf(h)}] iconic={(Native.IsIconic(h) ? 1 : 0)}");
+            Native.EnsureRestored(h);
+            ActivateWindow(h);
+            SetStatus($"「{TitleOf(h)}」以管理员身份运行，无法并入网格（请以管理员身份运行 TileDeck）");
+            LogStateQuiet();
+            return;
+        }
 
         if (e.Button == MouseButtons.Left)
         {
